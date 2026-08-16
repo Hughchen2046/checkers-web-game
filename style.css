@@ -95,6 +95,7 @@ h1 {
 }
 
 .board {
+  box-sizing: content-box;
   width: calc(var(--square-size) * var(--board-squares));
   height: calc(var(--square-size) * var(--board-squares));
   display: flex;

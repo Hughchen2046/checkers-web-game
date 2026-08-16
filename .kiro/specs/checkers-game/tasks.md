@@ -97,7 +97,7 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.3, 4.4, 5.1, 5.2_
   - _Boundary: RulesEngine_
 
-- [ ]* 6.2 端對端情境驗證
+- [x]* 6.2 端對端情境驗證
   - 驗證本機雙人模式下完成一般移動與吃子後畫面正確更新的完整流程
   - 驗證對電腦 AI 模式下完整對局至分出勝負,以及重新開局後可重新選擇模式的完整流程
   - 驗證棋子升變為國王時的視覺標示與雙向移動能力
@@ -112,4 +112,4 @@
 - 任務 4.2 確立慣例:本機玩家固定為 `red`(先手),電腦 AI 固定為 `black`,對應常數為 `UIController._HUMAN_PLAYER`/`UIController._AI_PLAYER`。任務 5.1(模式選擇 UI)應沿用此慣例,不應另行定義。
 - 任務 5.2 發現並修正真實 bug:`maybeRunAiTurn` 先前只在「AI 無合法走法」時設定 `status`,未檢查「AI 自己的走法直接獲勝」(例如吃掉玩家最後一顆棋子)的情境。已抽出共用函式 `_applyMoveAndUpdateStatus`,供 `handleSquareClick` 與 `maybeRunAiTurn` 共用,套用移動後一併呼叫 `RulesEngine.isGameOver`/`getWinner` 設定 `status`。
 - 任務 6.1 已由任務 2.1-2.4 過程中建立的 `tests/rulesEngine*.test.js`(41 項測試)完整覆蓋,不再重複派工。
-- 任務 6.2(端對端情境驗證)所需的邏輯層行為已由 `tests/uiController*.test.js` 涵蓋(pure function 層級),但實際瀏覽器視覺渲染與互動流程因環境無 headless browser 工具而未自動化驗證,建議使用者於瀏覽器中手動開啟 `index.html` 做最終確認。
+- 任務 6.2(端對端情境驗證)所需的邏輯層行為已由 `tests/uiController*.test.js` 涵蓋(pure function 層級)。真人於瀏覽器手動開啟 `index.html` 確認時,發現真實排版 bug:`.board` 未覆寫全域 `box-sizing: border-box`,導致 `border` 讓內容區寬度被吃掉 4px,480px 寬度容不下 8 顆 60px 棋格,第 8 格被迫換行,造成鋸齒狀排版(純 CSS 佈局問題,先前所有 UIController 審查僅靠程式碼閱讀未能發現,因環境無 headless browser)。修正方式:`.board` 明確設定 `box-sizing: content-box`,使 `calc()` 計算的寬高僅代表內容區,`border` 於外側額外佔用空間。修正後經人工瀏覽器確認棋盤顯示正常。
