@@ -96,21 +96,22 @@ const GameState = {
 /**
  * RulesEngine
  * 提供純函式驗證與套用西洋跳棋規則,不依賴 DOM。
- * (isGameOver / getWinner 將於後續任務實作;吃子/強制吃子/國王規則將於
- * 任務 2.2、2.3 擴充 getLegalMoves / applyMove)
+ * (isGameOver / getWinner 將於後續任務實作;國王規則將於任務 2.3 擴充
+ * getLegalMoves / applyMove)
  *
  * 型別對應(design.md「RulesEngine」元件之 Move / RulesEngineService):
  *   interface Move {
  *     from: Position;
  *     to: Position;
- *     captures: Position[]; // 本任務(2.1)恆為空陣列,無吃子邏輯
+ *     captures: Position[]; // 吃子走法為被跳過棋子座標清單;一般移動恆為空陣列
  *   }
  *   interface RulesEngineService {
  *     getLegalMoves(state: GameState, player: Player): Move[];
  *     applyMove(state: GameState, move: Move): GameState;
  *   }
  *
- * 本任務(2.1)範圍:僅處理一般棋子(非國王)沿己方前進方向的單步斜向移動。
+ * 本任務(2.1+2.2)範圍:僅處理一般棋子(非國王)沿己方前進方向的單步斜向
+ * 移動,以及吃子/強制吃子/連續跳吃(國王雙向移動與吃子屬於任務 2.3 範圍)。
  * 前進方向沿用 GameState 之慣例(black 起始於 row 0-2,red 起始於
  * row 5-7,red 先手):red 前進方向為 row 遞減,black 前進方向為 row 遞增。
  */
@@ -125,23 +126,51 @@ const RulesEngine = {
 
   /**
    * 回傳指定玩家目前所有合法走法。
-   * 本任務範圍:僅一般棋子沿前進方向的單步斜向移動,目標格須在棋盤內且為空。
-   * (不含吃子/強制吃子——任務 2.2;不含國王雙向移動——任務 2.3)
+   * 規則優先順序(依 design.md Invariants 與 Requirement 3.1/3.5):
+   *   1. 若 `state.forcedContinuation` 已鎖定某顆棋子(連續吃子中),僅回傳該棋子
+   *      的吃子走法,忽略其他所有棋子(含其他也能吃子的棋子)。
+   *   2. 否則,若該玩家任一棋子存在合法吃子走法,僅回傳所有吃子走法,排除任何
+   *      非吃子的一般移動(強制吃子)。
+   *   3. 否則(無任何吃子走法),回退為一般棋子沿前進方向的單步斜向移動
+   *      (任務 2.1 行為)。
+   * (不含國王雙向移動/吃子——任務 2.3 擴充範圍)
    * @param {object} state GameState
+   * @param {"red"|"black"} player
+   * @returns {{from: {row:number,col:number}, to: {row:number,col:number}, captures: {row:number,col:number}[]}[]}
+   */
+  getLegalMoves(state, player) {
+    const { board } = state;
+    if (RulesEngine._FORWARD_ROW_DELTA[player] === undefined) return [];
+
+    if (state.forcedContinuation) {
+      const { row, col } = state.forcedContinuation;
+      const piece = board[row][col];
+      if (!piece || piece.player !== player) return [];
+      return RulesEngine._getCaptureMovesForPiece(board, row, col, piece);
+    }
+
+    const captureMoves = RulesEngine._getAllCaptureMoves(board, player);
+    if (captureMoves.length > 0) return captureMoves;
+
+    return RulesEngine._getSimpleMoves(board, player);
+  },
+
+  /**
+   * 回傳指定玩家所有一般棋子沿前進方向的單步斜向移動(不含吃子)。
+   * 對應任務 2.1 之原始行為,供無強制吃子時的回退使用。
+   * @param {(object|null)[][]} board
    * @param {"red"|"black"} player
    * @returns {{from: {row:number,col:number}, to: {row:number,col:number}, captures: []}[]}
    */
-  getLegalMoves(state, player) {
+  _getSimpleMoves(board, player) {
     const moves = [];
-    const { board } = state;
     const rowDelta = RulesEngine._FORWARD_ROW_DELTA[player];
-    if (rowDelta === undefined) return moves;
 
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
         const piece = board[row][col];
         if (!piece || piece.player !== player) continue;
-        // 本任務(2.1)僅處理一般棋子;國王移動於任務 2.3 擴充。
+        // 本任務(2.2)範圍內仍僅處理一般棋子;國王移動於任務 2.3 擴充。
         if (piece.isKing) continue;
 
         const targetRow = row + rowDelta;
@@ -163,6 +192,68 @@ const RulesEngine = {
   },
 
   /**
+   * 掃描整個棋盤,回傳指定玩家所有棋子的合法吃子走法。
+   * @param {(object|null)[][]} board
+   * @param {"red"|"black"} player
+   * @returns {{from: {row:number,col:number}, to: {row:number,col:number}, captures: {row:number,col:number}[]}[]}
+   */
+  _getAllCaptureMoves(board, player) {
+    const moves = [];
+
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const piece = board[row][col];
+        if (!piece || piece.player !== player) continue;
+        // 本任務(2.2)範圍內仍僅處理一般棋子;國王吃子於任務 2.3 擴充。
+        if (piece.isKing) continue;
+
+        moves.push(...RulesEngine._getCaptureMovesForPiece(board, row, col, piece));
+      }
+    }
+
+    return moves;
+  },
+
+  /**
+   * 計算單一棋子(位於 row,col)所有合法的吃子走法。
+   * 一般棋子僅能沿己方前進方向跳過相鄰的對方棋子,落入其後方的空格。
+   * @param {(object|null)[][]} board
+   * @param {number} row
+   * @param {number} col
+   * @param {{player:"red"|"black", isKing:boolean}} piece 位於 (row,col) 的棋子
+   * @returns {{from: {row:number,col:number}, to: {row:number,col:number}, captures: {row:number,col:number}[]}[]}
+   */
+  _getCaptureMovesForPiece(board, row, col, piece) {
+    const moves = [];
+    const rowDelta = RulesEngine._FORWARD_ROW_DELTA[piece.player];
+
+    // 本任務(2.2)範圍內僅處理一般棋子的前進方向吃子;國王(任一斜向)
+    // 吃子邏輯將於任務 2.3 擴充,結構上可於此函式新增額外方向清單。
+    const targetRow = row + rowDelta;
+    const jumpRow = row + rowDelta * 2;
+
+    for (const colDelta of [-1, 1]) {
+      const targetCol = col + colDelta;
+      const jumpCol = col + colDelta * 2;
+
+      if (!RulesEngine._isOnBoard(jumpRow, jumpCol)) continue;
+      if (!RulesEngine._isOnBoard(targetRow, targetCol)) continue;
+
+      const jumpedPiece = board[targetRow][targetCol];
+      if (!jumpedPiece || jumpedPiece.player === piece.player) continue;
+      if (board[jumpRow][jumpCol] !== null) continue;
+
+      moves.push({
+        from: { row, col },
+        to: { row: jumpRow, col: jumpCol },
+        captures: [{ row: targetRow, col: targetCol }],
+      });
+    }
+
+    return moves;
+  },
+
+  /**
    * 判斷座標是否在 8x8 棋盤範圍內。
    * @param {number} row
    * @param {number} col
@@ -173,11 +264,18 @@ const RulesEngine = {
   },
 
   /**
-   * 套用一個一般移動:將棋子從 move.from 移至 move.to,並切換 currentPlayer。
+   * 套用一個走法(一般移動或吃子):將棋子從 move.from 移至 move.to。
    * 不可變更新——回傳新的 GameState,不修改傳入的 state 或其巢狀物件。
-   * 本任務(2.1)範圍:不處理吃子移除(move.captures 恆為空)、不處理升變。
+   *
+   * 吃子規則(Requirement 3.2-3.5):
+   * - 若 `move.captures` 非空,移除其列出的每一顆被跳過棋子。
+   * - 移動/吃子完成後,若同一顆棋子(位於新位置)仍有合法連續吃子,
+   *   設定 `forcedContinuation` 鎖定該棋子並保留 `currentPlayer`(不切換回合)。
+   * - 否則清空 `forcedContinuation` 並切換 `currentPlayer`。
+   *
+   * 本任務(2.2)範圍:不處理升變(任務 2.3)。
    * @param {object} state GameState
-   * @param {{from: {row:number,col:number}, to: {row:number,col:number}, captures: []}} move
+   * @param {{from: {row:number,col:number}, to: {row:number,col:number}, captures: {row:number,col:number}[]}} move
    * @returns {object} 新的 GameState
    */
   applyMove(state, move) {
@@ -187,12 +285,33 @@ const RulesEngine = {
     newBoard[move.from.row][move.from.col] = null;
     newBoard[move.to.row][move.to.col] = { ...piece };
 
-    const nextPlayer = state.currentPlayer === "red" ? "black" : "red";
+    const captures = move.captures || [];
+    for (const captured of captures) {
+      newBoard[captured.row][captured.col] = null;
+    }
+
+    let forcedContinuation = null;
+    let nextPlayer = state.currentPlayer === "red" ? "black" : "red";
+
+    if (captures.length > 0) {
+      const furtherCaptures = RulesEngine._getCaptureMovesForPiece(
+        newBoard,
+        move.to.row,
+        move.to.col,
+        newBoard[move.to.row][move.to.col]
+      );
+
+      if (furtherCaptures.length > 0) {
+        forcedContinuation = { row: move.to.row, col: move.to.col };
+        nextPlayer = state.currentPlayer;
+      }
+    }
 
     return {
       ...state,
       board: newBoard,
       currentPlayer: nextPlayer,
+      forcedContinuation,
     };
   },
 };

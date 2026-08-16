@@ -74,17 +74,22 @@ test("getLegalMoves: 前方斜格被己方棋子占據時,該格不得出現在�
   assert.deepEqual(targets, ["3,4"]);
 });
 
-test("getLegalMoves: 前方斜格被對方棋子占據時,該格不得出現在合法走法中", () => {
+test("getLegalMoves: 前方斜格被對方棋子占據且該方向無法吃子(落地格越界)時,該格不得出現在合法走法中", () => {
+  // 注意:此案例刻意將被占據的對方棋子放在棋盤邊緣(落地格 col=-1 越界),
+  // 使該方向不構成合法吃子,藉此維持任務 2.1「對方棋子單純阻擋一般移動」
+  // 的驗證意圖,不與任務 2.2 新增的強制吃子規則(Requirement 3.1)衝突——
+  // 若落地格未越界,該情境將轉為強制吃子情境,getLegalMoves 依規則應僅
+  // 回傳吃子走法(見 tests/rulesEngineCapture.test.js)。
   const board = createEmptyBoard();
-  board[4][3] = { player: "red", isKing: false };
-  board[3][2] = { player: "black", isKing: false };
+  board[4][1] = { player: "red", isKing: false };
+  board[3][0] = { player: "black", isKing: false };
   const state = createState({ board, currentPlayer: "red" });
 
   const moves = RulesEngine.getLegalMoves(state, "red");
   const targets = moves.map((m) => `${m.to.row},${m.to.col}`);
 
-  assert.ok(!targets.includes("3,2"), "被對方棋子占據的格不應是合法目標");
-  assert.deepEqual(targets, ["3,4"]);
+  assert.ok(!targets.includes("3,0"), "被對方棋子占據的格不應是合法目標");
+  assert.deepEqual(targets, ["3,2"]);
 });
 
 test("getLegalMoves: 棋子位於棋盤邊緣時,超出邊界的斜格不得產生走法", () => {
