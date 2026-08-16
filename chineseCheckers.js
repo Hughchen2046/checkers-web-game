@@ -251,6 +251,224 @@ const ChineseCheckersRulesEngine = {
 
     return cells;
   },
+
+  /**
+   * 將 `cellKey` 產生的序列化字串解析回立方座標物件。與
+   * `ChineseCheckersGameState.cellKey` 互為反函式,供本命名空間內部由
+   * `state.cells` 的鍵值反推座標時使用(例如遍歷全盤尋找指定玩家的棋子)。
+   * @param {string} key
+   * @returns {{x:number,y:number,z:number}}
+   */
+  _parseCellKey(key) {
+    const [x, y, z] = key.split(",").map(Number);
+    return { x, y, z };
+  },
+
+  /**
+   * 計算 `players` 陣列中下一位(依索引順序,含環繞)玩家的陣列索引
+   * (任務 3.1/3.2:單步移動與跳吃鏈結束後皆須切換回合)。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {number}
+   */
+  _nextPlayerIndex(state) {
+    return (state.currentPlayerIndex + 1) % state.players.length;
+  },
+
+  /**
+   * 計算指定棋子(座標 `coord`)六個方向中所有合法的單步移動
+   * (Requirement 4.1-4.5;design.md「計算指定棋子的所有合法移動」之單步
+   * 部分):目標格須存在於棋盤(`state.cells` 有該鍵)且目前為空。
+   * @param {object} state ChineseCheckersGameState
+   * @param {{x:number,y:number,z:number}} coord 棋子目前座標
+   * @returns {{from:object,to:object,isJump:boolean}[]}
+   */
+  _simpleMovesFrom(state, coord) {
+    const moves = [];
+    for (const dir of ChineseCheckersRulesEngine.DIRECTIONS) {
+      const to = { x: coord.x + dir.x, y: coord.y + dir.y, z: coord.z + dir.z };
+      const toKey = ChineseCheckersGameState.cellKey(to);
+      if (state.cells.has(toKey) && state.cells.get(toKey) === null) {
+        moves.push({ from: coord, to, isJump: false });
+      }
+    }
+    return moves;
+  },
+
+  /**
+   * 計算指定棋子(座標 `coord`)六個方向中所有合法的跳吃走法(Requirement
+   * 5.1;design.md「任意方向的跳吃(緊鄰格有棋子、且該方向再前一格為棋盤內
+   * 的空格,不論被跳過棋子屬於哪一方)」):緊鄰格須存在棋盤內且有棋子
+   * (不論屬於哪一方),且再前一格須存在於棋盤且為空。
+   * @param {object} state ChineseCheckersGameState
+   * @param {{x:number,y:number,z:number}} coord 棋子目前座標
+   * @returns {{from:object,to:object,isJump:boolean}[]}
+   */
+  _jumpMovesFrom(state, coord) {
+    const moves = [];
+    for (const dir of ChineseCheckersRulesEngine.DIRECTIONS) {
+      const mid = { x: coord.x + dir.x, y: coord.y + dir.y, z: coord.z + dir.z };
+      const landing = { x: coord.x + dir.x * 2, y: coord.y + dir.y * 2, z: coord.z + dir.z * 2 };
+      const midKey = ChineseCheckersGameState.cellKey(mid);
+      const landingKey = ChineseCheckersGameState.cellKey(landing);
+      const midOccupied = state.cells.has(midKey) && state.cells.get(midKey) !== null;
+      const landingEmpty = state.cells.has(landingKey) && state.cells.get(landingKey) === null;
+      if (midOccupied && landingEmpty) {
+        moves.push({ from: coord, to: landing, isJump: true });
+      }
+    }
+    return moves;
+  },
+
+  /**
+   * 取得指定玩家目前所有合法走法(Requirement 4.1-4.5, 5.1, 5.5;
+   * design.md Preconditions):若 `state.continuingPiece` 非 `null`
+   * (連續跳吃中),僅回傳該棋子出發的跳吃走法(不含任何棋子的單步移動,
+   * 亦不含其他棋子的走法);否則回傳指定玩家所有棋子的單步移動與跳吃走法
+   * 之聯集(兩者並列,跳吃非強制,不排除單步移動)。
+   * @param {object} state ChineseCheckersGameState
+   * @param {number} playerIndex `PlayerSeat.index`(即棋子的 `playerIndex`)
+   * @returns {{from:object,to:object,isJump:boolean}[]}
+   */
+  getLegalMoves(state, playerIndex) {
+    if (state.continuingPiece !== null) {
+      return ChineseCheckersRulesEngine._jumpMovesFrom(state, state.continuingPiece);
+    }
+
+    const moves = [];
+    for (const [key, cell] of state.cells.entries()) {
+      if (cell !== null && cell.playerIndex === playerIndex) {
+        const coord = ChineseCheckersRulesEngine._parseCellKey(key);
+        moves.push(...ChineseCheckersRulesEngine._simpleMovesFrom(state, coord));
+        moves.push(...ChineseCheckersRulesEngine._jumpMovesFrom(state, coord));
+      }
+    }
+    return moves;
+  },
+
+  /**
+   * 套用一筆走法並回傳新的 `ChineseCheckersGameState`(不可變更新,不修改
+   * 傳入的 `state`;Requirement 4.3, 5.2, 5.3, 5.4;design.md
+   * Postconditions)。
+   * - 單步移動:棋子移至 `to`,原位清空,`continuingPiece` 恆為 `null`,
+   *   回合切換至下一方。
+   * - 跳吃:棋子移至 `to`,原位清空;被跳過的棋子(`from`/`to` 中間那格)
+   *   維持原狀、不移除、不改變(design.md 明確要求,亦是與西洋跳棋最主要
+   *   的規則差異)。落點若仍有合法連續跳吃(以該棋子新位置重新計算),則
+   *   設定 `continuingPiece` 為新位置且不切換回合;否則清空
+   *   `continuingPiece` 並切換回合。
+   * @param {object} state ChineseCheckersGameState
+   * @param {{from:object,to:object,isJump:boolean}} move
+   * @returns {object} 新的 ChineseCheckersGameState
+   */
+  applyMove(state, move) {
+    const fromKey = ChineseCheckersGameState.cellKey(move.from);
+    const toKey = ChineseCheckersGameState.cellKey(move.to);
+
+    const newCells = new Map(state.cells);
+    const piece = newCells.get(fromKey);
+    newCells.set(fromKey, null);
+    newCells.set(toKey, piece);
+
+    let continuingPiece = null;
+    let currentPlayerIndex = state.currentPlayerIndex;
+
+    if (move.isJump) {
+      const stateAfterMove = { ...state, cells: newCells };
+      const furtherJumps = ChineseCheckersRulesEngine._jumpMovesFrom(stateAfterMove, move.to);
+      if (furtherJumps.length > 0) {
+        continuingPiece = move.to;
+        // 連續跳吃中,回合不切換(同一玩家可繼續此棋子的跳吃或主動結束)。
+      } else {
+        currentPlayerIndex = ChineseCheckersRulesEngine._nextPlayerIndex(state);
+      }
+    } else {
+      currentPlayerIndex = ChineseCheckersRulesEngine._nextPlayerIndex(state);
+    }
+
+    return {
+      ...state,
+      cells: newCells,
+      currentPlayerIndex,
+      selected: null,
+      continuingPiece,
+    };
+  },
+
+  /**
+   * 玩家主動選擇不繼續連續跳吃時呼叫(Requirement 5.4, 5.5;design.md
+   * Service Interface):僅可在 `state.continuingPiece` 非 `null` 時呼叫
+   * (由呼叫端保證);清空 `continuingPiece` 並切換回合至下一方。不可變
+   * 更新,不修改傳入的 `state`。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {object} 新的 ChineseCheckersGameState
+   */
+  endTurnWithoutFurtherJump(state) {
+    return {
+      ...state,
+      selected: null,
+      continuingPiece: null,
+      currentPlayerIndex: ChineseCheckersRulesEngine._nextPlayerIndex(state),
+    };
+  },
+
+  /**
+   * 判斷指定玩家席位是否已將其全部棋子移動至自己的 `targetCorner` 十格內
+   * (Requirement 7.1 之判定條件,供 `isGameOver`/`getWinner` 共用的唯一
+   * 判斷邏輯來源,不重複實作)。棋子從不被移除(design.md),故「全部棋子」
+   * 即目前盤面上 `playerIndex` 等於該玩家 `index` 的棋子總數。
+   * @param {object} state ChineseCheckersGameState
+   * @param {object} player PlayerSeat
+   * @returns {boolean}
+   */
+  _isPlayerFullyHome(state, player) {
+    const targetKeys = new Set(
+      ChineseCheckersRulesEngine.getCornerPointCells(player.targetCorner).map(
+        ChineseCheckersGameState.cellKey
+      )
+    );
+
+    let totalPieces = 0;
+    let piecesHome = 0;
+    for (const [key, cell] of state.cells.entries()) {
+      if (cell !== null && cell.playerIndex === player.index) {
+        totalPieces++;
+        if (targetKeys.has(key)) {
+          piecesHome++;
+        }
+      }
+    }
+
+    return totalPieces > 0 && piecesHome === totalPieces;
+  },
+
+  /**
+   * 判斷對局是否已結束(任一方全部棋子皆位於其 `targetCorner` 十格內;
+   * Requirement 7.1)。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {boolean}
+   */
+  isGameOver(state) {
+    return state.players.some((player) =>
+      ChineseCheckersRulesEngine._isPlayerFullyHome(state, player)
+    );
+  },
+
+  /**
+   * 回傳勝方在 `state.players` 陣列中的索引(design.md「number | null;
+   * players 陣列索引」),若尚無任何一方達成勝利條件則回傳 `null`。若構造
+   * 出多方同時達成條件的狀態(實際對局中不會發生,因每次僅一方移動一
+   * 子),依 `state.players` 陣列順序回傳最先出現者,以此作為決定性的
+   * tie-break 規則(Requirement 7.4「最早完成的一方」在單步逐一推進的
+   * 實際對局中天然成立;此處為構造測試情境提供確定性的一致行為)。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {number|null}
+   */
+  getWinner(state) {
+    const winnerArrayIndex = state.players.findIndex((player) =>
+      ChineseCheckersRulesEngine._isPlayerFullyHome(state, player)
+    );
+    return winnerArrayIndex === -1 ? null : winnerArrayIndex;
+  },
 };
 
 /**

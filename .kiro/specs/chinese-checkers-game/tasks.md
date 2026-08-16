@@ -26,15 +26,15 @@
   - _Requirements: 1.2, 1.3, 2.1, 2.2, 2.3_
   - _Depends: 2.1_
 
-- [ ] 3. RulesEngine:移動與跳吃規則
-- [ ] 3.1 單步移動驗證與套用
+- [x] 3. RulesEngine:移動與跳吃規則
+- [x] 3.1 單步移動驗證與套用
   - 實作 `getLegalMoves` 的單步移動部分:回傳棋子六個方向中所有棋盤內的空鄰格
   - 實作 `applyMove` 處理單步移動:更新棋子位置、切換回合
   - 觀察結果:對已知棋局呼叫 `getLegalMoves`,回傳的合法單步目標與手動推算結果一致
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5_
   - _Depends: 2.2_
 
-- [ ] 3.2 跳吃與連續跳吃(非強制、不移除棋子)
+- [x] 3.2 跳吃與連續跳吃(非強制、不移除棋子)
   - 擴充 `getLegalMoves`:偵測任意方向的跳吃(緊鄰格有棋子、跳過去的格在棋盤內且為空),不論被跳棋子屬於哪一方,且跳吃走法與單步移動並列回傳(非強制)
   - 擴充 `applyMove`:執行跳吃時不移除被跳過的棋子;若落點仍有合法連續跳吃,設定 `continuingPiece` 但不強制繼續
   - 實作 `endTurnWithoutFurtherJump`:主動結束連續跳吃時呼叫,清空 `continuingPiece` 並切換回合
@@ -42,7 +42,7 @@
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
   - _Depends: 3.1_
 
-- [ ] 3.3 勝負判定
+- [x] 3.3 勝負判定
   - 實作 `isGameOver`:任一方全部棋子皆位於其 `targetCorner` 十格內時判定對局結束
   - 實作 `getWinner`:回傳最先達成上述條件的一方索引
   - 觀察結果:構造「某方棋子全數抵達目標星角」的棋局,`isGameOver`/`getWinner` 回傳正確的結束狀態與勝方
@@ -118,3 +118,6 @@
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 6.1, 6.2, 6.3, 6.4, 7.1, 7.2, 7.3, 8.1, 8.2, 8.3, 8.4, 9.1, 9.2_
   - _Boundary: ChineseCheckersUIController, ChineseCheckersApp_
   - _Depends: 6.1, 7.1_
+
+## Implementation Notes
+- 任務 3.2 發現一項結構性規則性質(非 bug):由於跳吃**不移除**被跳過的棋子,且任一方向皆合法,棋子在完成一次跳吃後,幾乎必然可以「跳回去」(反向跳過同一顆棋子回到剛離開的空格)。因此 `continuingPiece` 不會單純因為「已無更多跳吃可走」而自動清空,只會透過該棋子改走單步移動,或呼叫 `endTurnWithoutFurtherJump` 主動結束。任務 4.1(AI 啟發式)與 5.3/5.4(UI 連續跳吃互動)實作時務必依賴 `endTurnWithoutFurtherJump` 作為結束連續跳吃的唯一/權威方式,不可假設跳吃鏈會自然耗盡。已於 `tests/chineseCheckersRules.test.js` 以專門測試驗證此性質。
