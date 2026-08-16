@@ -89,18 +89,16 @@ h1 {
 .board {
   width: calc(var(--square-size) * var(--board-squares));
   height: calc(var(--square-size) * var(--board-squares));
-  background-color: var(--light-square);
-  background-image:
-    linear-gradient(45deg, var(--dark-square) 25%, transparent 25%, transparent 75%, var(--dark-square) 75%),
-    linear-gradient(45deg, var(--dark-square) 25%, transparent 25%, transparent 75%, var(--dark-square) 75%);
-  background-size: calc(var(--square-size) * 2) calc(var(--square-size) * 2);
-  background-position: 0 0, var(--square-size) var(--square-size);
+  display: flex;
+  flex-wrap: wrap;
   border: 2px solid #444;
   position: relative;
 }
 
 /* --------------------------------------------------------------------------
-   棋盤格與棋子外觀骨架(供後續任務以 JS 產生對應元素時使用)
+   棋盤格與棋子外觀(任務 3.1:改由 JS 產生 64 個 .square 實際 DOM 元素,
+   每格依 (row+col)%2 賦予明確的深色/淺色背景色,不再依賴 task 1.1 的
+   背景漸層對齊方式)
    -------------------------------------------------------------------------- */
 .square {
   width: var(--square-size);
@@ -109,6 +107,14 @@ h1 {
   align-items: center;
   justify-content: center;
   position: relative;
+}
+
+.square.light {
+  background-color: var(--light-square);
+}
+
+.square.dark {
+  background-color: var(--dark-square);
 }
 
 .square.selected {

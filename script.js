@@ -433,9 +433,177 @@ const AIEngine = {};
  * UIController
  * 綁定 DOM 事件、渲染棋盤與狀態,串接 GameState / RulesEngine / AIEngine。
  * 是唯一操作 DOM 的元件。
- * (初始化與渲染邏輯將於後續任務實作)
+ *
+ * 任務 3.1 範圍:僅實作棋盤/棋子/選取/國王視覺標示與回合指示文字的渲染,
+ * 以及最基本的點擊選取(供視覺驗證用,尚未串接 RulesEngine 合法性判斷,
+ * 該部分為任務 3.2 的職責)。
+ *
+ * 為了讓渲染邏輯可在 Node(node --test)下不依賴 DOM 進行測試,渲染流程
+ * 拆分為兩層:
+ *   1. `buildRenderModel(state)` — 純函式,將 GameState 轉換為純資料的
+ *      渲染描述(不觸碰 document),可完整單元測試。
+ *   2. `render(state)` — 薄的 DOM 寫入層,呼叫 `buildRenderModel` 取得資料
+ *      後建立/更新實際 DOM 元素;此層無法在 Node 環境下自動化測試,
+ *      僅能以人工檢視程式碼確認正確性。
  */
-const UIController = {};
+const UIController = {
+  /**
+   * 依標準西洋跳棋慣例將格子座標分類為深色格/淺色格。
+   * 沿用 GameState/RulesEngine 建立的慣例:(row + col) % 2 === 1 為深色格,
+   * 唯有深色格會放置棋子。
+   * @param {number} row
+   * @param {number} col
+   * @returns {boolean}
+   */
+  _isDarkSquare(row, col) {
+    return (row + col) % 2 === 1;
+  },
+
+  /**
+   * 依 currentPlayer 產生回合指示文字(Requirement 1.4, 8.1)。
+   * @param {"red"|"black"} currentPlayer
+   * @returns {string}
+   */
+  _turnText(currentPlayer) {
+    return currentPlayer === "red" ? "紅方回合" : "黑方回合";
+  },
+
+  /**
+   * 將 GameState 轉換為純資料的渲染描述,不觸碰 DOM。
+   * 供 `render` 使用,亦可單獨於 Node 環境下單元測試
+   * (見 tests/uiControllerRender.test.js)。
+   * @param {object} state GameState
+   * @returns {{
+   *   squares: {row:number, col:number, isDark:boolean, isSelected:boolean, piece:({player:"red"|"black", isKing:boolean}|null)}[],
+   *   turnText: string,
+   *   currentPlayer: "red"|"black"
+   * }}
+   */
+  buildRenderModel(state) {
+    const squares = [];
+
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const piece = state.board[row][col];
+        const isSelected = Boolean(
+          state.selected &&
+            state.selected.row === row &&
+            state.selected.col === col
+        );
+
+        squares.push({
+          row,
+          col,
+          isDark: UIController._isDarkSquare(row, col),
+          isSelected,
+          piece: piece ? { player: piece.player, isKing: piece.isKing } : null,
+        });
+      }
+    }
+
+    return {
+      squares,
+      turnText: UIController._turnText(state.currentPlayer),
+      currentPlayer: state.currentPlayer,
+    };
+  },
+
+  /**
+   * 目前渲染所依據的 GameState(供點擊選取的視覺驗證用途暫存)。
+   * 任務 3.2 將以 RulesEngine 驗證後的狀態取代此處的簡易選取邏輯。
+   */
+  _state: null,
+
+  /**
+   * 對應 index.html 中的容器/顯示元素 id。
+   */
+  _DOM_IDS: {
+    board: "board",
+    turnIndicator: "turn-indicator",
+  },
+
+  /**
+   * DOM 寫入層(薄層,不含渲染邏輯本身):依 `buildRenderModel` 產生的純資料
+   * 建立/更新棋盤格、棋子與回合指示文字的實際 DOM 元素。
+   * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
+   * (詳見狀態報告 CONCERNS)。
+   * @param {object} state GameState
+   */
+  render(state) {
+    UIController._state = state;
+    const model = UIController.buildRenderModel(state);
+
+    const boardEl = document.getElementById(UIController._DOM_IDS.board);
+    const turnEl = document.getElementById(UIController._DOM_IDS.turnIndicator);
+
+    if (turnEl) {
+      turnEl.textContent = model.turnText;
+    }
+
+    if (!boardEl) return;
+
+    boardEl.innerHTML = "";
+
+    for (const sq of model.squares) {
+      const squareEl = document.createElement("div");
+      squareEl.className = "square " + (sq.isDark ? "dark" : "light");
+      squareEl.dataset.row = String(sq.row);
+      squareEl.dataset.col = String(sq.col);
+
+      if (sq.isSelected) {
+        squareEl.classList.add("selected");
+      }
+
+      if (sq.piece) {
+        const pieceEl = document.createElement("div");
+        pieceEl.className = "piece " + sq.piece.player;
+        if (sq.piece.isKing) {
+          pieceEl.classList.add("king");
+        }
+        squareEl.appendChild(pieceEl);
+      }
+
+      squareEl.addEventListener("click", () => UIController._onSquareClick(sq.row, sq.col));
+
+      boardEl.appendChild(squareEl);
+    }
+  },
+
+  /**
+   * 任務 3.1 範圍的簡易點擊選取:僅用於視覺驗證「點擊己方棋子後出現選取
+   * 高亮」(觀察結果要求),尚未呼叫 RulesEngine 驗證合法性、尚未區分
+   * 是否輪到該玩家 — 這些行為串接屬於任務 3.2 範圍。
+   * @param {number} row
+   * @param {number} col
+   */
+  _onSquareClick(row, col) {
+    const state = UIController._state;
+    if (!state) return;
+
+    const piece = state.board[row][col];
+    if (!piece) return;
+
+    const alreadySelected =
+      state.selected && state.selected.row === row && state.selected.col === col;
+
+    state.selected = alreadySelected ? null : { row, col };
+    UIController.render(state);
+  },
+
+  /**
+   * 進入點:於 `DOMContentLoaded` 後建立初始 GameState 並渲染。
+   * 模式選擇 UI(任務 5.1)之前,先以 "local-two-player" 作為預設模式,
+   * 確保頁面載入後即顯示可視的初始棋盤(Requirement 1.1, 1.2, 1.4)。
+   */
+  init() {
+    const state = GameState.createInitialState("local-two-player");
+    UIController.render(state);
+  },
+};
+
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", UIController.init);
+}
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { GameState, RulesEngine, AIEngine, UIController };
