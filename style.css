@@ -218,7 +218,7 @@ button:disabled {
      到任何位置,不會有卡住看不到的區域(見使用者回饋)。 */
   max-width: 100%;
   overflow-x: auto;
-  overflow-y: hidden;
+  /* overflow-y: hidden; */
   -webkit-overflow-scrolling: touch;
   padding: 4px;
 }
@@ -385,30 +385,60 @@ button:disabled {
     radial-gradient(circle at 40% 35%, var(--wood-light), var(--wood-mid) 55%, var(--wood-dark) 100%);
   box-shadow: 0 14px 32px var(--cute-shadow), inset 0 0 0 10px rgba(255, 255, 255, 0.15), inset 0 0 40px rgba(101, 67, 33, 0.35);
   border: 6px solid var(--wood-dark);
-  /* 棋盤固定尺寸(每格座標為 `left/top: calc(50% + Npx)`,以本容器 900px
-     寬高為基準計算,不可用 CSS 縮小,否則座標系統會跑掉、格子彼此錯位)。
-     RWD 改由外層 `.cc-board-scroll` 提供橫向捲動視窗,見下方。`margin: 0
-     auto` 置中(容器變窄時自動貼齊左邊,不使用 flexbox 置中,避免下方
-     `.cc-board-scroll` 說明之置中溢位陷阱)。 */
-  flex-shrink: 0;
-  margin: 0 auto;
+  /* 固定 900px 座標系統，實際顯示比例由外層 stage 控制。 */
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: top left;
 }
 
-/* 橫向捲動視窗(RWD):見 chineseCheckers.js `render` 內建立的
-   `.cc-board-scroll` 包裹元素。窄螢幕上棋盤寬度(900px)超出可視範圍時,
-   使用者可捲動或觸控滑動查看兩側棋子,確保任何棋子都不會被裁切/遮蔽而
-   看不到。刻意不使用 `display:flex; justify-content:center` 置中——多數
-   瀏覽器對「置中內容比容器寬」的情況,會讓置中前超出容器起點左側的那一段
-   內容永遠無法捲動/點擊到(常見的 flexbox 置中溢位陷阱,正是先前手機版
-   棋子被卡住看不到、也滑不過去的成因)。改由 `.chinese-checkers-board`
-   自身 `margin: 0 auto` 置中,可完整捲動到任何位置。 */
+/* 棋盤 viewport：手機先顯示全盤，放大後可用單指向四個方向移動。 */
 .cc-board-scroll {
   width: 100%;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  height: min(72vh, 720px);
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
   padding: 4px;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  border-radius: 18px;
+  background: rgba(224, 171, 111, 0.16);
+  scrollbar-gutter: stable;
+}
+
+.cc-board-stage {
+  position: relative;
+  width: 900px;
+  height: 900px;
+  margin: 0 auto;
+  flex: none;
+}
+
+.cc-viewport-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-viewport-controls button {
+  min-width: 42px;
+  padding: 7px 13px;
+}
+
+.cc-zoom-status {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.cc-pan-hint {
+  width: 100%;
+  text-align: center;
+  font-size: 0.82rem;
+  color: rgba(74, 55, 40, 0.78);
 }
 
 .cc-cell {
@@ -504,13 +534,9 @@ button:disabled {
   background: radial-gradient(circle at 35% 30%, #ffe2c2, var(--cc-piece-orange) 60%, #c67a2e 100%);
 }
 
-/* ==========================================================================
-   RWD:窄螢幕不縮小棋盤(縮太小會讓觸控難以精準點擊棋子),改為:
-   (1) 棋子/格子放大,方便手指觸控操作;
-   (2) 棋盤因此變得比螢幕寬,交由上方 `.board-container`/`.cc-board-scroll`
-       的橫向捲動視窗處理,可捲動或觸控滑動查看兩側棋子;
-   (3) `index.html` 的 viewport 設定未停用縮放(無 `user-scalable=no`/
-       `maximum-scale`),使用者仍可用雙指縮放自由拉近拉遠檢視戰局。
+/* ========================================================================== 
+   RWD：中國跳棋由獨立 viewport 自動縮放，不再於手機放大 900px 棋盤內的
+   格子；玩家需要精準操作時可按 + 放大，再用單指拖曳查看。
    ========================================================================== */
 @media (max-width: 720px) {
   body {
@@ -534,7 +560,10 @@ button:disabled {
 
   :root {
     --square-size: 72px;
-    --cc-cell-size: 38px;
+  }
+
+  .cc-board-scroll {
+    height: min(62vh, 520px);
   }
 }
 
@@ -548,6 +577,5 @@ button:disabled {
 
   :root {
     --square-size: 80px;
-    --cc-cell-size: 44px;
   }
 }

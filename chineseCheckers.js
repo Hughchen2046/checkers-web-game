@@ -1056,21 +1056,113 @@ const ChineseCheckersUIController = {
 
       boardWrapper.appendChild(controlsEl);
 
-      // RWD:棋盤本身維持固定 900px 版面尺寸(格子座標以此為基準計算,
-      // 不可縮小,否則座標系統會跑掉),改由外層 `.cc-board-scroll` 提供
-      // 橫向捲動視窗(`overflow-x: auto`),讓棋盤在任何螢幕寬度下皆可透過
-      // 捲動/觸控滑動完整檢視,不會有任何棋子被裁切而看不到(見使用者
-      // 回饋:純靠縮放在極窄手機或不支援 `zoom` 的瀏覽器上可能仍然溢出或
-      // 遮蔽兩側棋子)。
+      const viewportControlsEl = document.createElement("div");
+      viewportControlsEl.className = "cc-viewport-controls";
+
+      const zoomOutBtn = document.createElement("button");
+      zoomOutBtn.type = "button";
+      zoomOutBtn.className = "cc-zoom-out";
+      zoomOutBtn.textContent = "−";
+      zoomOutBtn.title = "縮小棋盤";
+      if (typeof zoomOutBtn.setAttribute === "function") {
+        zoomOutBtn.setAttribute("aria-label", "縮小棋盤");
+      }
+      viewportControlsEl.appendChild(zoomOutBtn);
+
+      const zoomStatusEl = document.createElement("span");
+      zoomStatusEl.className = "cc-zoom-status";
+      if (typeof zoomStatusEl.setAttribute === "function") {
+        zoomStatusEl.setAttribute("aria-live", "polite");
+      }
+      viewportControlsEl.appendChild(zoomStatusEl);
+
+      const zoomInBtn = document.createElement("button");
+      zoomInBtn.type = "button";
+      zoomInBtn.className = "cc-zoom-in";
+      zoomInBtn.textContent = "+";
+      zoomInBtn.title = "放大棋盤";
+      if (typeof zoomInBtn.setAttribute === "function") {
+        zoomInBtn.setAttribute("aria-label", "放大棋盤");
+      }
+      viewportControlsEl.appendChild(zoomInBtn);
+
+      const fitBtn = document.createElement("button");
+      fitBtn.type = "button";
+      fitBtn.className = "cc-zoom-fit";
+      fitBtn.textContent = "顯示全盤";
+      viewportControlsEl.appendChild(fitBtn);
+
+      const panHintEl = document.createElement("span");
+      panHintEl.className = "cc-pan-hint";
+      panHintEl.textContent = "放大後可拖曳查看棋盤";
+      viewportControlsEl.appendChild(panHintEl);
+      boardWrapper.appendChild(viewportControlsEl);
+
+      // 棋盤保留 900px 座標系統，縮放只套用在視覺層。stage 的實際尺寸會
+      // 跟著比例變化，讓外層 viewport 能正確地水平及垂直捲動。
       const boardScrollEl = document.createElement("div");
       boardScrollEl.className = "cc-board-scroll";
 
+      const boardStageEl = document.createElement("div");
+      boardStageEl.className = "cc-board-stage";
+
       const boardEl = document.createElement("div");
       boardEl.className = "chinese-checkers-board";
-      boardScrollEl.appendChild(boardEl);
+      boardStageEl.appendChild(boardEl);
+      boardScrollEl.appendChild(boardStageEl);
       boardWrapper.appendChild(boardScrollEl);
 
       container.appendChild(boardWrapper);
+
+      const applyScale = (nextScale, keepCenter = true) => {
+        const oldScale = Number(boardScrollEl.dataset.scale) || 1;
+        const clientWidth = Number(boardScrollEl.clientWidth) || 0;
+        const clientHeight = Number(boardScrollEl.clientHeight) || 0;
+        const centerX = (Number(boardScrollEl.scrollLeft) + clientWidth / 2) / oldScale;
+        const centerY = (Number(boardScrollEl.scrollTop) + clientHeight / 2) / oldScale;
+        const scale = Math.min(1.4, Math.max(0.3, nextScale));
+
+        boardScrollEl.dataset.scale = String(scale);
+        boardStageEl.style.width = `${900 * scale}px`;
+        boardStageEl.style.height = `${900 * scale}px`;
+        boardEl.style.transform = `scale(${scale})`;
+        zoomStatusEl.textContent = `${Math.round(scale * 100)}%`;
+
+        if (keepCenter && clientWidth > 0) {
+          boardScrollEl.scrollLeft = Math.max(0, centerX * scale - clientWidth / 2);
+          boardScrollEl.scrollTop = Math.max(0, centerY * scale - clientHeight / 2);
+        }
+      };
+
+      const fitBoard = () => {
+        const availableWidth = Number(boardScrollEl.clientWidth) || 900;
+        const availableHeight = Number(boardScrollEl.clientHeight) || 900;
+        boardScrollEl.dataset.autoFit = "true";
+        applyScale(Math.min(1, availableWidth / 900, availableHeight / 900), false);
+        boardScrollEl.scrollLeft = 0;
+        boardScrollEl.scrollTop = 0;
+      };
+
+      zoomOutBtn.addEventListener("click", () => {
+        boardScrollEl.dataset.autoFit = "false";
+        applyScale((Number(boardScrollEl.dataset.scale) || 1) - 0.1);
+      });
+      zoomInBtn.addEventListener("click", () => {
+        boardScrollEl.dataset.autoFit = "false";
+        applyScale((Number(boardScrollEl.dataset.scale) || 1) + 0.1);
+      });
+      fitBtn.addEventListener("click", fitBoard);
+
+      applyScale(1, false);
+      if (typeof ResizeObserver !== "undefined") {
+        const resizeObserver = new ResizeObserver(() => {
+          if (boardScrollEl.dataset.autoFit !== "false") fitBoard();
+        });
+        resizeObserver.observe(boardScrollEl);
+        boardScrollEl._ccResizeObserver = resizeObserver;
+      } else if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(fitBoard);
+      }
     }
 
     const turnEl = boardWrapper.querySelector(".chinese-checkers-turn-indicator");
