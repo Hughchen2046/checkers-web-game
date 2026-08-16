@@ -96,7 +96,6 @@ const GameState = {
 /**
  * RulesEngine
  * 提供純函式驗證與套用西洋跳棋規則,不依賴 DOM。
- * (isGameOver / getWinner 將於後續任務實作)
  *
  * 型別對應(design.md「RulesEngine」元件之 Move / RulesEngineService):
  *   interface Move {
@@ -107,11 +106,15 @@ const GameState = {
  *   interface RulesEngineService {
  *     getLegalMoves(state: GameState, player: Player): Move[];
  *     applyMove(state: GameState, move: Move): GameState;
+ *     isGameOver(state: GameState): boolean;
+ *     getWinner(state: GameState): Player | null;
  *   }
  *
- * 涵蓋範圍(任務 2.1+2.2+2.3):一般棋子(非國王)沿己方前進方向的單步斜向
- * 移動、吃子/強制吃子/連續跳吃,以及國王棋子任一斜向(前進與後退)之單步
- * 移動與吃子、抵達對方底線時的升變(含連續吃子中途升變立即結束回合)。
+ * 涵蓋範圍(任務 2.1+2.2+2.3+2.4):一般棋子(非國王)沿己方前進方向的單步斜向
+ * 移動、吃子/強制吃子/連續跳吃,國王棋子任一斜向(前進與後退)之單步
+ * 移動與吃子、抵達對方底線時的升變(含連續吃子中途升變立即結束回合),
+ * 以及勝負判定(任一方無棋子或輪到該方時無合法走法)。此元件不修改
+ * `state.status`——是否將結果反映至 `status` 屬於 UIController(任務 5.2)職責。
  * 前進方向沿用 GameState 之慣例(black 起始於 row 0-2,red 起始於
  * row 5-7,red 先手):red 前進方向為 row 遞減,black 前進方向為 row 遞增。
  */
@@ -362,6 +365,60 @@ const RulesEngine = {
       currentPlayer: nextPlayer,
       forcedContinuation,
     };
+  },
+
+  /**
+   * 判斷對局是否已結束(Requirement 5.1, 5.2)。
+   * 結束條件(符合任一即視為結束):
+   *   1. 任一方(red 或 black)目前棋盤上棋子數為 0。
+   *   2. 輪到該方(state.currentPlayer)行動時,`getLegalMoves` 回傳空集合
+   *      (無任何合法一般移動或吃子走法;此判斷天然涵蓋 forcedContinuation
+   *      鎖定單一棋子但該棋子已無合法連續吃子的情境,因 getLegalMoves 對此
+   *      情境本就只回傳該棋子的吃子走法)。
+   * 純函式,不修改傳入的 state。
+   * @param {object} state GameState
+   * @returns {boolean}
+   */
+  isGameOver(state) {
+    const pieceCounts = RulesEngine._countPieces(state.board);
+    if (pieceCounts.red === 0 || pieceCounts.black === 0) return true;
+
+    const legalMoves = RulesEngine.getLegalMoves(state, state.currentPlayer);
+    return legalMoves.length === 0;
+  },
+
+  /**
+   * 回傳對局結束時的勝方;若對局尚未結束則回傳 null,以保持與
+   * `isGameOver` 的判定一致(Requirement 5.1, 5.2)。
+   * 純函式,不修改傳入的 state。
+   * @param {object} state GameState
+   * @returns {"red"|"black"|null}
+   */
+  getWinner(state) {
+    if (!RulesEngine.isGameOver(state)) return null;
+
+    const pieceCounts = RulesEngine._countPieces(state.board);
+    if (pieceCounts.red === 0) return "black";
+    if (pieceCounts.black === 0) return "red";
+
+    // 未觸發「無棋子」條件,則必為「輪到該方時無合法走法」條件,對方獲勝。
+    return state.currentPlayer === "red" ? "black" : "red";
+  },
+
+  /**
+   * 統計棋盤上雙方棋子數量。
+   * @param {(object|null)[][]} board
+   * @returns {{red: number, black: number}}
+   */
+  _countPieces(board) {
+    const counts = { red: 0, black: 0 };
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const piece = board[row][col];
+        if (piece) counts[piece.player]++;
+      }
+    }
+    return counts;
   },
 };
 
