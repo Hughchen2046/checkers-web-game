@@ -10,7 +10,7 @@
   - 觀察結果:雙擊開啟 `index.html` 可在瀏覽器中看到空白棋盤格線,瀏覽器主控台無載入錯誤
   - _Requirements: 1.1_
 
-- [ ] 1.2 GameState 資料模型與初始佈局建立函式
+- [x] 1.2 GameState 資料模型與初始佈局建立函式
   - 定義棋盤、棋子、回合、模式、選取狀態、對局狀態的資料結構(依 design.md 之 `GameState`/`Piece`/`Position` 定義)
   - 實作 `createInitialState(mode)`,產生標準西洋跳棋起始佈局(雙方各 12 顆一般棋子)並指定先手方
   - 觀察結果:呼叫 `createInitialState` 後回傳的物件包含正確棋子數量、位置與先手方,可於主控台以資料形式檢視驗證
@@ -105,3 +105,6 @@
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 4.1, 4.2, 4.3, 6.1, 6.2, 6.3, 6.4, 7.1, 7.2, 7.3, 7.4, 8.1, 8.2, 8.3_
   - _Boundary: UIController, AIEngine_
   - _Depends: 5.2_
+
+## Implementation Notes
+- 測試套件使用 Node 內建 `node:test`,無 `package.json`。於本專案 Node v24.8.0 / Windows 環境下,`node --test tests/`(帶目錄路徑)會拋出 `MODULE_NOT_FOUND`;請一律使用不帶路徑的 `node --test`(預設探索 `tests/` 底下 `*.test.js`)作為標準驗證指令。
