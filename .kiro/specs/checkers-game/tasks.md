@@ -68,7 +68,7 @@
   - _Requirements: 7.1, 7.2_
   - _Depends: 2.4_
 
-- [ ] 4.2 電腦回合整合
+- [x] 4.2 電腦回合整合
   - 於「對電腦 AI」模式下,偵測到輪到電腦操作方時鎖定玩家棋盤互動,呼叫 `AIEngine.selectMove` 取得走法並透過 `RulesEngine.applyMove` 套用後重新渲染,解除互動鎖定
   - 若 `selectMove` 回傳 `null`(電腦無合法走法),依 Requirement 5 判定玩家獲勝並顯示對局結束訊息
   - 觀察結果:選擇「對電腦 AI」模式後,輪到電腦時棋盤自動完成一步走法且玩家在該期間點擊棋盤無效果
@@ -109,3 +109,4 @@
 ## Implementation Notes
 - 測試套件使用 Node 內建 `node:test`,無 `package.json`。於本專案 Node v24.8.0 / Windows 環境下,`node --test tests/`(帶目錄路徑)會拋出 `MODULE_NOT_FOUND`;請一律使用不帶路徑的 `node --test`(預設探索 `tests/` 底下 `*.test.js`)作為標準驗證指令。
 - 任務 3.2 第一輪審查發現真實 bug:`handleSquareClick` 套用移動後未更新 `selected`,導致選取狀態停留在已離開的原格,且破壞連續跳吃的自然點擊流程(需重選才能繼續)。修正方式:套用移動後,若新狀態有 `forcedContinuation` 則將 `selected` 設為該位置,否則設為 `null`。後續若有類似「套用完 RulesEngine 回傳值後,UI 端衍生欄位未同步更新」的模式,應優先檢查。
+- 任務 4.2 確立慣例:本機玩家固定為 `red`(先手),電腦 AI 固定為 `black`,對應常數為 `UIController._HUMAN_PLAYER`/`UIController._AI_PLAYER`。任務 5.1(模式選擇 UI)應沿用此慣例,不應另行定義。

@@ -719,9 +719,26 @@ const UIController = {
   },
 
   /**
+   * 「對電腦 AI」模式下電腦所操作的一方,以及對應的玩家操作方。
+   * 慣例(任務 4.2 指定,供任務 5.1 沿用):玩家固定操作 red——與
+   * GameState 既有「red 先手」慣例一致(玩家永遠是率先行動的一方);
+   * 電腦固定操作 black。
+   */
+  _AI_PLAYER: "black",
+  _HUMAN_PLAYER: "red",
+
+  /**
    * 目前渲染所依據的 GameState(供點擊事件處理器讀取/更新目前對局狀態)。
    */
   _state: null,
+
+  /**
+   * 互動鎖定旗標:電腦回合計算期間為 `true`,`_onSquareClick` 應忽略此期間
+   * 的所有點擊(Requirement 7.3)。雖然 `AIEngine.selectMove` 為同步且快速
+   * (~5ms),此旗標仍須存在並正確設置/清除,作為架構上的鎖定機制,而非僅
+   * 依賴計算速度「感覺上」不需要鎖定。
+   */
+  _aiThinking: false,
 
   /**
    * 對應 index.html 中的容器/顯示元素 id。
@@ -749,7 +766,10 @@ const UIController = {
       turnEl.textContent = model.turnText;
     }
 
-    if (!boardEl) return;
+    if (!boardEl) {
+      UIController._maybeTriggerAiTurn(state);
+      return;
+    }
 
     boardEl.innerHTML = "";
 
@@ -776,6 +796,8 @@ const UIController = {
 
       boardEl.appendChild(squareEl);
     }
+
+    UIController._maybeTriggerAiTurn(state);
   },
 
   /**
@@ -869,18 +891,111 @@ const UIController = {
   },
 
   /**
+   * 純函式:若目前輪到「對電腦 AI」模式下電腦操作方(`_AI_PLAYER`)行動,
+   * 自動驅動電腦完成其整個回合並回傳新的 GameState;否則(非 vs-ai 模式、
+   * 或目前輪到玩家、或對局已結束)原封不動回傳傳入的同一個 `state` 物件
+   * 參照(no-op),方便呼叫端判斷是否需要重新渲染(任務 4.2)。
+   *
+   * 規則(依 design.md UIController 職責與 Requirement 7.1, 7.2, 7.4, 5.2):
+   *   1. `state.mode !== "vs-ai"` -> no-op(本機雙人模式下電腦永不行動)。
+   *   2. `state.currentPlayer !== _AI_PLAYER` -> no-op(尚未輪到電腦)。
+   *   3. `state.status !== "in-progress"` -> no-op(對局已分出勝負,依
+   *      Requirement 5.3 不再允許任何一方繼續移動)。
+   *   4. 否則,重複執行下列步驟,直到迴圈結束條件成立:
+   *      a. 呼叫 `AIEngine.selectMove(state, _AI_PLAYER)`。
+   *      b. 若回傳 `null`(電腦無合法走法):依 Requirement 5.2/7.4,判定
+   *         `RulesEngine.getWinner(state)`(此時必為玩家)獲勝,設定
+   *         `status` 為對應的 `"<winner>-wins"`,結束迴圈。
+   *      c. 若回傳一個 Move:透過 `RulesEngine.applyMove` 套用,並比照
+   *         `handleSquareClick` 的既有慣例維護 `selected`(連續吃子中指向
+   *         鎖定棋子的新位置,否則清空)。
+   *      d. 迴圈結束條件:套用走法後,若 `currentPlayer` 仍為 `_AI_PLAYER`
+   *         (連續吃子的 `forcedContinuation` 使電腦回合尚未結束),不等待
+   *         (不存在的)玩家點擊,直接回到步驟 a 繼續電腦的下一步吃子;
+   *         若 `currentPlayer` 已切換為玩家,或 `status` 已非
+   *         `"in-progress"`,迴圈結束。
+   * 全程不修改傳入的 `state`(不可變更新,`RulesEngine.applyMove` 已回傳
+   * 全新狀態物件,此函式僅在其上疊加不可變的物件展開)。
+   * @param {object} state GameState
+   * @returns {object} 新的 GameState,或未改變時回傳原 `state`
+   */
+  maybeRunAiTurn(state) {
+    if (state.mode !== "vs-ai") return state;
+    if (state.currentPlayer !== UIController._AI_PLAYER) return state;
+    if (state.status !== "in-progress") return state;
+
+    let currentState = state;
+
+    while (
+      currentState.mode === "vs-ai" &&
+      currentState.currentPlayer === UIController._AI_PLAYER &&
+      currentState.status === "in-progress"
+    ) {
+      const move = AIEngine.selectMove(currentState, UIController._AI_PLAYER);
+
+      if (!move) {
+        const winner = RulesEngine.getWinner(currentState);
+        currentState = {
+          ...currentState,
+          status: winner ? `${winner}-wins` : currentState.status,
+        };
+        break;
+      }
+
+      const movedState = RulesEngine.applyMove(currentState, move);
+      currentState = {
+        ...movedState,
+        selected: movedState.forcedContinuation
+          ? { ...movedState.forcedContinuation }
+          : null,
+      };
+    }
+
+    return currentState;
+  },
+
+  /**
    * DOM 事件監聽層(薄層):取得目前狀態,呼叫純函式 `handleSquareClick`
    * 計算應有的新狀態,若狀態確實改變則重新渲染(任務 3.2)。
+   * 電腦回合計算期間(`_aiThinking` 為 `true`)一律忽略點擊,不呼叫
+   * `handleSquareClick`(Requirement 7.3:電腦計算走法期間玩家操作棋盤無
+   * 效果)。
    * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
    * (詳見狀態報告 CONCERNS)。
    * @param {number} row
    * @param {number} col
    */
   _onSquareClick(row, col) {
+    if (UIController._aiThinking) return;
+
     const state = UIController._state;
     if (!state) return;
 
     const newState = UIController.handleSquareClick(state, { row, col });
+    if (newState !== state) {
+      UIController.render(newState);
+    }
+  },
+
+  /**
+   * DOM 寫入層的薄層延伸(任務 4.2):渲染完成後,若目前輪到「對電腦 AI」
+   * 模式下電腦操作方行動,則鎖定玩家互動、驅動 `maybeRunAiTurn` 完成電腦
+   * 的整個回合,再解除鎖定並以最終狀態重新渲染。
+   *
+   * 鎖定/解鎖圍繞 `maybeRunAiTurn` 呼叫(而非只圍繞單一 `selectMove`)—
+   * 因連續吃子情境下電腦可能連續行動多步,整段期間皆須鎖定玩家互動
+   * (Requirement 7.3)。`maybeRunAiTurn` 為純函式,若非電腦回合(non-vs-ai
+   * 模式、輪到玩家、或對局已結束)則原樣回傳同一個 `state` 參照,此時視為
+   * no-op,不觸發額外渲染,避免無限遞迴。
+   * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
+   * (詳見狀態報告 CONCERNS)。
+   * @param {object} state 剛完成渲染所依據的 GameState
+   */
+  _maybeTriggerAiTurn(state) {
+    UIController._aiThinking = true;
+    const newState = UIController.maybeRunAiTurn(state);
+    UIController._aiThinking = false;
+
     if (newState !== state) {
       UIController.render(newState);
     }
