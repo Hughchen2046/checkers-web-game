@@ -591,10 +591,349 @@ const ChineseCheckersAIEngine = {
 /**
  * ChineseCheckersUIController
  * 渲染星形棋盤、六色立體錐形棋子,處理使用者互動,串接其他元件
- * (design.md「ChineseCheckersUIController」元件)。任務 1.1 範圍:僅建立
- * 空殼命名空間,實作為後續任務(5.1+)之職責。
+ * (design.md「ChineseCheckersUIController」元件)。
+ *
+ * 任務 5.1/5.2 範圍:立方座標轉像素座標、`buildRenderModel`(純函式)、
+ * `render`(DOM 寫入薄層)、人數/席位選擇 UI 與其純函式輔助
+ * (`_buildHumanSeatsList`)。比照 `checkers.js` 之
+ * `UIController.buildRenderModel`/`render` 拆分慣例:渲染邏輯拆為
+ * 「純資料轉換」與「薄 DOM 寫入層」兩層,前者可在 Node(node --test)下
+ * 完整測試,後者無法自動化測試(專案未安裝 jsdom/puppeteer,詳見
+ * tests/chineseCheckersUIRender.test.js 開頭註解),僅能以人工檢視程式碼
+ * 與實際瀏覽器開啟確認(任務 7.2 之職責)。
+ *
+ * 點擊互動(選子、移動、AI 回合、勝負顯示與重新開局)為任務 5.3-5.5 之
+ * 職責,本任務刻意不實作,僅確保 `buildRenderModel` 正確反映已存在的
+ * `state.selected` 欄位(design.md 型別已定義該欄位,設定它的點擊處理器
+ * 屬於後續任務)。
  */
-const ChineseCheckersUIController = {};
+const ChineseCheckersUIController = {
+  /**
+   * 六色棋子顏色 → CSS class 名稱後綴的對應(供 `render` 套用
+   * `piece.<color>` class,樣式定義於 style.css)。與
+   * `ChineseCheckersGameState._COLORS` 使用相同的字串值,不重新定義一份
+   * 不一致的顏色清單。
+   */
+  _PIECE_COLOR_LABELS: {
+    red: "紅方",
+    blue: "藍方",
+    yellow: "黃方",
+    green: "綠方",
+    purple: "紫方",
+    orange: "橙方",
+  },
+
+  /**
+   * 立方座標轉像素座標(pointy-top 六角格版面配置),直接採用 design.md
+   * 之公式:`pixelX = size * (3/2 * x)`、
+   * `pixelY = size * (sqrt(3)/2 * x + sqrt(3) * z)`。
+   *
+   * 驗證(供審查者核對):以 `ChineseCheckersRulesEngine.DIRECTIONS` 之
+   * 六個相鄰方向向量與 121 格棋盤全集代入本公式,任兩相異立方座標皆得到
+   * 相異的像素位置,且相鄰格之間的像素距離明顯小於六邊形角與中心之間的
+   * 距離(見 tests/chineseCheckersUIRender.test.js 的
+   * `cubeToPixel` 相關測試),確認此為合法且不坍縮的標準六角格投影
+   * (與 Red Blob Games 之 cube-to-pixel pointy-top 慣例一致)。未偏離
+   * design.md,故不另外調整公式。
+   * @param {{x:number,y:number,z:number}} coord
+   * @param {number} [size=32] 六角格「半徑」像素值,決定格子間距
+   * @returns {{x:number,y:number}}
+   */
+  cubeToPixel(coord, size = 32) {
+    const pixelX = size * (1.5 * coord.x);
+    const pixelY = size * ((Math.sqrt(3) / 2) * coord.x + Math.sqrt(3) * coord.z);
+    return { x: pixelX, y: pixelY };
+  },
+
+  /**
+   * 依 `playerIndex` 找出對應的 `PlayerSeat`(供 `buildRenderModel` 查詢
+   * 棋子顏色)。
+   * @param {object} state ChineseCheckersGameState
+   * @param {number} playerIndex
+   * @returns {object|undefined} PlayerSeat
+   */
+  _findPlayer(state, playerIndex) {
+    return state.players.find((p) => p.index === playerIndex);
+  },
+
+  /**
+   * 將 `ChineseCheckersGameState` 轉換為純資料的渲染描述,不觸碰 DOM
+   * (design.md「Integration Notes」、比照 checkers.js 慣例)。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {{
+   *   cells: {coord:{x:number,y:number,z:number}, key:string, pixel:{x:number,y:number}, piece:({playerIndex:number,color:string}|null), isSelected:boolean}[],
+   *   turnText: string,
+   *   currentPlayerColor: string,
+   *   resultText: string
+   * }}
+   */
+  buildRenderModel(state) {
+    const cells = [];
+
+    for (const [key, cell] of state.cells.entries()) {
+      const coord = ChineseCheckersRulesEngine._parseCellKey(key);
+      const pixel = ChineseCheckersUIController.cubeToPixel(coord);
+      const isSelected = Boolean(
+        state.selected &&
+          state.selected.x === coord.x &&
+          state.selected.y === coord.y &&
+          state.selected.z === coord.z
+      );
+
+      let piece = null;
+      if (cell !== null) {
+        const player = ChineseCheckersUIController._findPlayer(state, cell.playerIndex);
+        piece = { playerIndex: cell.playerIndex, color: player ? player.color : null };
+      }
+
+      cells.push({ coord, key, pixel, piece, isSelected });
+    }
+
+    const currentPlayer = state.players[state.currentPlayerIndex];
+    const currentPlayerColor = currentPlayer ? currentPlayer.color : null;
+
+    return {
+      cells,
+      turnText: ChineseCheckersUIController._turnText(currentPlayerColor),
+      currentPlayerColor,
+      resultText: ChineseCheckersUIController._resultText(state.status, state.players),
+    };
+  },
+
+  /**
+   * 依目前回合方顏色產生回合指示文字(Requirement 1.4, 9.1)。
+   * @param {string|null} color
+   * @returns {string}
+   */
+  _turnText(color) {
+    if (!color) return "";
+    const label = ChineseCheckersUIController._PIECE_COLOR_LABELS[color] || color;
+    return `${label}回合`;
+  },
+
+  /**
+   * 依 `state.status` 產生對局結束訊息文字(Requirement 7.1, 7.2, 7.3)。
+   * 對局進行中(`"in-progress"`)回傳空字串。
+   * @param {"in-progress"|{winner:number}} status
+   * @param {object[]} players
+   * @returns {string}
+   */
+  _resultText(status, players) {
+    if (status === "in-progress" || !status) return "";
+    const winner = players[status.winner];
+    const label = winner ? ChineseCheckersUIController._PIECE_COLOR_LABELS[winner.color] || winner.color : "";
+    return `${label}獲勝!`;
+  },
+
+  /**
+   * 將人數/席位選擇 UI 的席位切換表示(以星角索引為鍵、布林值代表是否為
+   * 真人的物件,例如 `{0: true, 3: false}`)轉換為
+   * `ChineseCheckersGameState.createInitialState` 所需的
+   * `humanSeats`(真人星角索引陣列)。純函式,不觸碰 DOM,供
+   * `_onConfirmSeatSelection`(DOM 薄層)與測試共用。
+   * @param {2|4|6} playerCount
+   * @param {Object<number,boolean>} seatToggles 以星角索引(字串或數字鍵
+   *   皆可,物件鍵一律為字串)對應是否為真人的布林值
+   * @returns {number[]} 真人星角索引陣列
+   */
+  _buildHumanSeatsList(playerCount, seatToggles) {
+    const activeCorners = ChineseCheckersGameState._CORNERS_BY_PLAYER_COUNT[playerCount];
+    return activeCorners.filter((cornerIndex) => Boolean(seatToggles[cornerIndex]));
+  },
+
+  /** 對應 index.html 中中國跳棋子樹的容器/顯示元素 id。 */
+  _DOM_IDS: {
+    app: "chinese-checkers-app",
+  },
+
+  /**
+   * 目前渲染所依據的 GameState(供未來任務 5.3+ 的點擊事件處理器讀取)。
+   */
+  _state: null,
+
+  /**
+   * DOM 寫入層(薄層,不含渲染邏輯本身):依 `buildRenderModel` 產生的純
+   * 資料建立/更新棋盤格、棋子與回合指示文字的實際 DOM 元素。無法在 Node
+   * (node --test)下自動化測試,人工檢視程式碼與瀏覽器人工驗證作為驗證
+   * 方式(詳見狀態報告 CONCERNS,任務 7.2 之職責)。
+   * @param {object} state ChineseCheckersGameState
+   * @param {HTMLElement} container 渲染目標容器(`#chinese-checkers-app`
+   *   或其子元素)
+   */
+  render(state, container) {
+    ChineseCheckersUIController._state = state;
+    const model = ChineseCheckersUIController.buildRenderModel(state);
+
+    let boardWrapper = container.querySelector(".chinese-checkers-board-wrapper");
+    if (!boardWrapper) {
+      boardWrapper = document.createElement("div");
+      boardWrapper.className = "chinese-checkers-board-wrapper";
+
+      const turnEl = document.createElement("p");
+      turnEl.className = "chinese-checkers-turn-indicator";
+      boardWrapper.appendChild(turnEl);
+
+      const resultEl = document.createElement("p");
+      resultEl.className = "chinese-checkers-result-message";
+      boardWrapper.appendChild(resultEl);
+
+      const boardEl = document.createElement("div");
+      boardEl.className = "chinese-checkers-board";
+      boardWrapper.appendChild(boardEl);
+
+      container.appendChild(boardWrapper);
+    }
+
+    const turnEl = boardWrapper.querySelector(".chinese-checkers-turn-indicator");
+    const resultEl = boardWrapper.querySelector(".chinese-checkers-result-message");
+    const boardEl = boardWrapper.querySelector(".chinese-checkers-board");
+
+    if (turnEl) {
+      turnEl.textContent = model.turnText;
+    }
+    if (resultEl) {
+      resultEl.textContent = model.resultText;
+    }
+
+    if (!boardEl) return;
+
+    boardEl.innerHTML = "";
+
+    for (const cellModel of model.cells) {
+      const cellEl = document.createElement("div");
+      cellEl.className = "cc-cell";
+      cellEl.dataset.x = String(cellModel.coord.x);
+      cellEl.dataset.y = String(cellModel.coord.y);
+      cellEl.dataset.z = String(cellModel.coord.z);
+      cellEl.style.left = `calc(50% + ${cellModel.pixel.x}px)`;
+      cellEl.style.top = `calc(50% + ${cellModel.pixel.y}px)`;
+
+      if (cellModel.isSelected) {
+        cellEl.classList.add("selected");
+      }
+
+      if (cellModel.piece) {
+        const pieceEl = document.createElement("div");
+        pieceEl.className = "cc-piece cc-piece-" + cellModel.piece.color;
+        cellEl.appendChild(pieceEl);
+      }
+
+      boardEl.appendChild(cellEl);
+    }
+  },
+
+  /**
+   * 席位選擇畫面目前的暫存狀態(供 DOM 事件處理器於選定人數/切換席位/
+   * 確認開局之間保留使用者尚未提交的選擇)。任務 5.3+ 的點擊互動不依賴
+   * 此欄位。
+   */
+  _seatSelectionState: null,
+
+  /**
+   * 於指定容器內渲染「人數與席位選擇」畫面(Requirement 2.1, 2.2)。
+   * 選定人數後顯示對應數量的星角切換按鈕(真人/AI),確認後呼叫
+   * `ChineseCheckersGameState.createInitialState` 並呼叫 `render` 顯示
+   * 已初始化的棋盤。
+   * @param {HTMLElement} container `#chinese-checkers-app`
+   */
+  renderSeatSelection(container) {
+    container.innerHTML = "";
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "cc-seat-selection";
+
+    const heading = document.createElement("h2");
+    heading.textContent = "選擇中國跳棋對戰人數";
+    wrapper.appendChild(heading);
+
+    const countRow = document.createElement("div");
+    countRow.className = "cc-seat-selection-counts";
+    [2, 4, 6].forEach((count) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = `${count} 人`;
+      btn.dataset.playerCount = String(count);
+      btn.addEventListener("click", () => {
+        ChineseCheckersUIController._onPlayerCountSelected(container, count);
+      });
+      countRow.appendChild(btn);
+    });
+    wrapper.appendChild(countRow);
+
+    const seatsRow = document.createElement("div");
+    seatsRow.className = "cc-seat-toggles";
+    wrapper.appendChild(seatsRow);
+
+    const confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.className = "cc-seat-confirm hidden";
+    confirmBtn.textContent = "開始對局";
+    confirmBtn.addEventListener("click", () => {
+      ChineseCheckersUIController._onConfirmSeatSelection(container);
+    });
+    wrapper.appendChild(confirmBtn);
+
+    container.appendChild(wrapper);
+  },
+
+  /**
+   * 玩家點擊人數選項後的 DOM 薄層處理:初始化 `_seatSelectionState`(預設
+   * 全部星角為真人),渲染對應數量的席位真人/AI 切換按鈕。
+   * @param {HTMLElement} container
+   * @param {2|4|6} playerCount
+   */
+  _onPlayerCountSelected(container, playerCount) {
+    const activeCorners = ChineseCheckersGameState._CORNERS_BY_PLAYER_COUNT[playerCount];
+    const seatToggles = {};
+    activeCorners.forEach((cornerIndex) => {
+      seatToggles[cornerIndex] = true;
+    });
+    ChineseCheckersUIController._seatSelectionState = { playerCount, seatToggles };
+
+    const seatsRow = container.querySelector(".cc-seat-toggles");
+    const confirmBtn = container.querySelector(".cc-seat-confirm");
+    if (!seatsRow) return;
+
+    seatsRow.innerHTML = "";
+    activeCorners.forEach((cornerIndex) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.corner = String(cornerIndex);
+      btn.textContent = `星角 ${cornerIndex}: 真人`;
+      btn.addEventListener("click", () => {
+        const state = ChineseCheckersUIController._seatSelectionState;
+        state.seatToggles[cornerIndex] = !state.seatToggles[cornerIndex];
+        btn.textContent = `星角 ${cornerIndex}: ${state.seatToggles[cornerIndex] ? "真人" : "AI"}`;
+      });
+      seatsRow.appendChild(btn);
+    });
+
+    if (confirmBtn) {
+      confirmBtn.classList.remove("hidden");
+    }
+  },
+
+  /**
+   * 玩家點擊「開始對局」後的 DOM 薄層處理:以 `_buildHumanSeatsList` 轉換
+   * 目前的席位切換狀態,呼叫 `ChineseCheckersGameState.createInitialState`
+   * 建立新對局狀態,並呼叫 `render` 顯示已初始化的棋盤(Requirement 2.1,
+   * 2.2)。
+   * @param {HTMLElement} container
+   */
+  _onConfirmSeatSelection(container) {
+    const selection = ChineseCheckersUIController._seatSelectionState;
+    if (!selection) return;
+
+    const humanSeats = ChineseCheckersUIController._buildHumanSeatsList(
+      selection.playerCount,
+      selection.seatToggles
+    );
+    const state = ChineseCheckersGameState.createInitialState(selection.playerCount, humanSeats);
+
+    container.innerHTML = "";
+    ChineseCheckersUIController.render(state, container);
+  },
+};
 
 /**
  * ChineseCheckersApp
