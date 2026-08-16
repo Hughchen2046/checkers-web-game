@@ -1,17 +1,29 @@
 /* ==========================================================================
-   西洋跳棋 Checkers - 基礎樣式骨架
+   跳棋 Checkers / 中國跳棋 - 親切可愛風格 + RWD
    ========================================================================== */
 
 :root {
   --square-size: 60px;
   --board-squares: 8;
-  --light-square: #eeeed2;
-  --dark-square: #769656;
-  --piece-red: #c0392b;
-  --piece-black: #2c2c2c;
-  --piece-border: #f5f5f5;
-  --selected-highlight: #f1c40f;
-  --legal-target-highlight: #3498db;
+  --light-square: #fff6e5;
+  --dark-square: #d98a5f;
+  --piece-red: #ff6b6b;
+  --piece-black: #4a3728;
+  --piece-border: #fffaf0;
+  --selected-highlight: #ffd93d;
+  --legal-target-highlight: #4ecdc4;
+
+  /* 親切可愛風格色票 */
+  --cute-bg: #fff8f0;
+  --cute-card-bg: #ffffff;
+  --cute-text: #4a3728;
+  --cute-accent: #ff8fa3;
+  --cute-accent-dark: #ff6b81;
+  --cute-secondary: #4ecdc4;
+  --cute-shadow: rgba(184, 122, 84, 0.25);
+  --wood-light: #e0ab6f;
+  --wood-mid: #c9884f;
+  --wood-dark: #a5672f;
 }
 
 * {
@@ -19,12 +31,14 @@
 }
 
 body {
-  font-family: "Segoe UI", "Microsoft JhengHei", Arial, sans-serif;
-  background-color: #202020;
-  color: #f0f0f0;
+  font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", Arial, sans-serif;
+  background: linear-gradient(180deg, #fff8f0 0%, #ffe9d6 100%);
+  color: var(--cute-text);
   display: flex;
   justify-content: center;
-  padding: 24px;
+  padding: 24px 16px;
+  min-height: 100vh;
+  overflow-x: hidden;
 }
 
 .game-container {
@@ -32,58 +46,116 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 16px;
+  width: 100%;
+  max-width: 960px;
+  background: var(--cute-card-bg);
+  border-radius: 28px;
+  padding: 28px 20px 36px;
+  box-shadow: 0 12px 32px var(--cute-shadow);
 }
 
 h1 {
   margin: 0;
+  font-size: 1.8rem;
+  color: var(--cute-accent-dark);
+  text-shadow: 1px 1px 0 #fff0e0;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--cute-text);
 }
 
 /* --------------------------------------------------------------------------
-   模式選擇區
+   共用可愛按鈕樣式:所有選擇/操作按鈕統一套用圓角膠囊 + 柔和陰影 + 懸浮上浮,
+   透過純標籤選擇器套用,不需為每個既有 class 個別覆寫。
    -------------------------------------------------------------------------- */
-.mode-select {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+button {
+  font-family: inherit;
+  font-size: 1rem;
+  padding: 10px 22px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff, #fff0e6);
+  color: var(--cute-text);
+  box-shadow: 0 4px 0 var(--cute-shadow), 0 6px 12px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.mode-select button {
-  padding: 8px 16px;
-  font-size: 1rem;
-  cursor: pointer;
+button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 var(--cute-shadow), 0 10px 16px rgba(0, 0, 0, 0.1);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 var(--cute-shadow);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+/* 主要行動按鈕(棋類/模式選擇)套用暖色強調底色,與一般次要按鈕(重新開局等)
+   的白底作區隔。 */
+.game-select button,
+.mode-select button,
+.cc-seat-selection-counts button,
+.cc-seat-toggles button {
+  background: linear-gradient(180deg, #ffd6dd, var(--cute-accent));
+  color: #fff;
+  box-shadow: 0 4px 0 var(--cute-accent-dark), 0 6px 12px rgba(255, 107, 129, 0.25);
+}
+
+.game-select button:hover:not(:disabled),
+.mode-select button:hover:not(:disabled),
+.cc-seat-selection-counts button:hover:not(:disabled),
+.cc-seat-toggles button:hover:not(:disabled) {
+  box-shadow: 0 6px 0 var(--cute-accent-dark), 0 10px 16px rgba(255, 107, 129, 0.3);
 }
 
 /* --------------------------------------------------------------------------
-   通用隱藏工具類別(任務 5.1):模式選擇前隱藏 #status-panel、#board-container;
-   選定模式後改隱藏 #mode-select(見 checkers.js UIController._onModeButtonClick)。
-   任務 7.2 起,亦由 app.js AppShell 沿用同一慣例控制 #game-select 與
-   #checkers-app(西洋跳棋子樹容器)、#chinese-checkers-app、
-   #chinese-checkers-unavailable 的顯示/隱藏,不另行定義第二套慣例。
+   通用隱藏工具類別:各棋類外殼(app.js AppShell / checkers.js UIController /
+   chineseCheckers.js UIController)共用同一套顯示/隱藏慣例,不另行發明。
    -------------------------------------------------------------------------- */
 .hidden {
   display: none;
 }
 
 /* --------------------------------------------------------------------------
-   棋類選擇區(任務 7.2):沿用 .mode-select 既有的按鈕排版慣例。
+   棋類選擇區 + 對戰模式選擇區:改為水平排列(可依需求要求),窄螢幕自動換行
+   (RWD)。選定後由既有 JS 邏輯對容器加上 `.hidden`,本次僅調整外觀。
    -------------------------------------------------------------------------- */
-.game-select {
+.game-select,
+.mode-select {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
-.game-select button {
-  padding: 8px 16px;
-  font-size: 1rem;
-  cursor: pointer;
+.game-select-options,
+.mode-select-options {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.game-select-options button,
+.mode-select-options button {
+  font-size: 1.05rem;
+  padding: 14px 28px;
 }
 
 /* --------------------------------------------------------------------------
-   中國跳棋尚未推出訊息(任務 7.4):沿用 .result-message 的強調色與
-   .restart-button 的按鈕樣式慣例。
+   中國跳棋尚未推出訊息(優雅降級,理論上本專案已提供實作,僅保留作為防禦性
+   UI,見 app.js AppShell._resolveChineseCheckersHandler)。
    -------------------------------------------------------------------------- */
 .unavailable-message {
   display: flex;
@@ -93,24 +165,28 @@ h1 {
 }
 
 .unavailable-message p {
-  color: #f1c40f;
+  color: var(--cute-accent-dark);
   font-weight: bold;
 }
 
-.unavailable-message button {
-  padding: 6px 14px;
-  cursor: pointer;
-}
-
 /* --------------------------------------------------------------------------
-   回合 / 勝負訊息區
+   回合 / 勝負訊息區(可 sticky 固定於頂部,避免棋盤較高時操作按鈕被捲動出
+   視窗外,呼應 chinese-checkers-game 任務 7.2 之人工驗證發現)。
    -------------------------------------------------------------------------- */
 .status-panel {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-height: 32px;
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(4px);
+  border-radius: 16px;
+  padding: 8px 16px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06);
 }
 
 .turn-indicator {
@@ -118,21 +194,29 @@ h1 {
 }
 
 .result-message {
-  color: #f1c40f;
+  color: var(--cute-accent-dark);
   font-weight: bold;
 }
 
 .restart-button {
-  padding: 6px 14px;
-  cursor: pointer;
+  padding: 8px 18px;
 }
 
 /* --------------------------------------------------------------------------
-   棋盤:8x8 深淺交錯格線骨架(以背景漸層產生棋盤格,尚未由 JS 產生格子元素)
+   西洋跳棋棋盤:圓角木質相框(8x8 方格棋盤本身維持方形,以木紋相框呼應
+   「木質風格」需求;參考圖之圓形木盤僅套用於天然為圓形的中國跳棋星形棋盤,
+   詳見下方 .chinese-checkers-board)。
    -------------------------------------------------------------------------- */
 .board-container {
   display: flex;
   justify-content: center;
+  /* RWD:棋盤含邊框固定寬度(座標/格線皆以此為基準,不可用 CSS 縮小其
+     版面尺寸),改提供橫向捲動視窗,窄螢幕上可捲動/觸控滑動查看完整棋盤,
+     確保任何棋子都不會被裁切而看不到。 */
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px;
 }
 
 .board {
@@ -141,14 +225,18 @@ h1 {
   height: calc(var(--square-size) * var(--board-squares));
   display: flex;
   flex-wrap: wrap;
-  border: 2px solid #444;
+  border: 14px solid;
+  border-radius: 18px;
+  border-image: repeating-linear-gradient(135deg, var(--wood-light) 0 8px, var(--wood-mid) 8px 16px, var(--wood-dark) 16px 24px) 14;
+  box-shadow: 0 10px 24px var(--cute-shadow);
   position: relative;
+  /* 棋盤固定尺寸(格線座標以此為基準,不可用 CSS 縮小),RWD 改由外層
+     `.board-container` 提供橫向捲動視窗(見上方),不在此處縮放。 */
+  flex-shrink: 0;
 }
 
 /* --------------------------------------------------------------------------
-   棋盤格與棋子外觀(任務 3.1:改由 JS 產生 64 個 .square 實際 DOM 元素,
-   每格依 (row+col)%2 賦予明確的深色/淺色背景色,不再依賴 task 1.1 的
-   背景漸層對齊方式)
+   棋盤格與棋子外觀:每格依 (row+col)%2 賦予明確的深色/淺色背景色
    -------------------------------------------------------------------------- */
 .square {
   width: var(--square-size);
@@ -172,11 +260,8 @@ h1 {
   outline-offset: -3px;
 }
 
-/* 合法移動目標提示(Requirement 10.1, 10.2;任務 8.1):刻意不重用
-   `.selected` 的「實線外框」視覺語言(即使換色仍容易被誤認為另一種選取
-   狀態),改以格子中央的小型半透明圓點標示——玩家熟悉的「可移動處」慣用
-   視覺(常見於棋類/桌遊 App),與 `.selected` 的外框高亮在形狀與位置上皆
-   明確不同,兩者可同時出現於畫面上而不互相混淆。 */
+/* 合法移動目標提示(Requirement 10.1, 10.2):格子中央的小型半透明圓點,
+   與 `.selected` 之實線外框在形狀與位置上明確不同,可同時出現不互相混淆。 */
 .square.legal-target::after {
   content: "";
   position: absolute;
@@ -187,7 +272,7 @@ h1 {
   height: 28%;
   border-radius: 50%;
   background-color: var(--legal-target-highlight);
-  opacity: 0.75;
+  opacity: 0.8;
   pointer-events: none;
 }
 
@@ -196,15 +281,15 @@ h1 {
   height: calc(var(--square-size) * 0.75);
   border-radius: 50%;
   border: 2px solid var(--piece-border);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
 }
 
 .piece.red {
-  background-color: var(--piece-red);
+  background: radial-gradient(circle at 35% 30%, #ffb3b3, var(--piece-red) 60%, #b23b3b 100%);
 }
 
 .piece.black {
-  background-color: var(--piece-black);
+  background: radial-gradient(circle at 35% 30%, #6e5a4a, var(--piece-black) 60%, #241a12 100%);
 }
 
 .piece.king::after {
@@ -218,26 +303,25 @@ h1 {
 }
 
 /* ==========================================================================
-   中國跳棋 Chinese Checkers - 星形棋盤與六色立體錐形棋子(任務 5.1、5.2)
+   中國跳棋 Chinese Checkers - 星形棋盤與六色立體錐形棋子
    新增規則,不修改上方任何西洋跳棋既有規則(`.square`、`.piece.red` 等
-   維持不變)。比照上方 `.hidden`/`.turn-indicator`/`.result-message` 等
-   既有慣例延伸出中國跳棋專用版本,前綴一律為 `cc-` 或 `chinese-checkers-`
-   避免與西洋跳棋既有 class 名稱衝突。
+   維持不變)。前綴一律為 `cc-` 或 `chinese-checkers-`,避免與西洋跳棋既有
+   class 名稱衝突。
    ========================================================================== */
 :root {
   --cc-cell-size: 28px;
-  --cc-piece-red: #c0392b;
-  --cc-piece-blue: #2980b9;
-  --cc-piece-yellow: #f1c40f;
-  --cc-piece-green: #27ae60;
-  --cc-piece-purple: #8e44ad;
-  --cc-piece-orange: #e67e22;
+  --cc-piece-red: #ff6b6b;
+  --cc-piece-blue: #4ecdc4;
+  --cc-piece-yellow: #ffd93d;
+  --cc-piece-green: #6bcb77;
+  --cc-piece-purple: #b28dff;
+  --cc-piece-orange: #ffab5e;
   --cc-selected-highlight: #ffffff;
-  --cc-legal-target-highlight: #3498db;
+  --cc-legal-target-highlight: #4ecdc4;
 }
 
 /* --------------------------------------------------------------------------
-   人數/席位選擇畫面(任務 5.2)
+   人數/席位選擇畫面:水平排列選項按鈕,窄螢幕自動換行(RWD)
    -------------------------------------------------------------------------- */
 .cc-seat-selection {
   display: flex;
@@ -249,7 +333,8 @@ h1 {
 .cc-seat-selection-counts,
 .cc-seat-toggles {
   display: flex;
-  gap: 8px;
+  flex-direction: row;
+  gap: 10px;
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -257,22 +342,21 @@ h1 {
 .cc-seat-selection-counts button,
 .cc-seat-toggles button,
 .cc-seat-confirm {
-  padding: 8px 16px;
-  font-size: 1rem;
-  cursor: pointer;
+  padding: 10px 20px;
 }
 
 /* --------------------------------------------------------------------------
-   星形棋盤(任務 5.1):以絕對定位呈現 121 格,`render` 依
-   `ChineseCheckersUIController.cubeToPixel` 計算之像素座標設定每格
-   `left`/`top`(相對於 `.chinese-checkers-board` 中心點,見
-   `calc(50% + Npx)` 寫法)。
+   星形棋盤:以絕對定位呈現 121 格(座標計算見
+   ChineseCheckersUIController.cubeToPixel,實測全盤格點距中心最大半徑為
+   384px)。容器改為圓形木質棋盤(呼應實體中國跳棋木盤參考圖),半徑取
+   450px(較 384px 多出約 66px 木邊緣留白,含格子半徑緩衝),以年輪狀漸層
+   模擬木紋,純 CSS 漸層組成,不使用圖片資源。
    -------------------------------------------------------------------------- */
 .chinese-checkers-board-wrapper {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .chinese-checkers-turn-indicator {
@@ -280,25 +364,39 @@ h1 {
 }
 
 .chinese-checkers-result-message {
-  color: #f1c40f;
+  color: var(--cute-accent-dark);
   font-weight: bold;
   min-height: 1.2em;
 }
 
 .chinese-checkers-board {
-  /* 棋盤以 `ChineseCheckersUIController.cubeToPixel`(size=32)之像素座標
-     絕對定位 121 格,格子以 `left:calc(50% + Npx)` 相對本容器中心點定位
-     (見 `render`)。容器尺寸須完整涵蓋座標範圍:立方座標 |x| 最大值為 8
-     (六邊形角 4 加上星角延伸 4),對應 `pixelX = 32*1.5*8 = 384px`,
-     故半寬需 >= 384px + 半格緩衝;y 方向同理。800x700 已含足夠邊界緩衝
-     (經 node 手動計算全 121 格像素範圍驗證,詳見任務狀態報告 EVIDENCE)。 */
   position: relative;
-  width: 800px;
-  height: 700px;
+  width: 900px;
+  height: 900px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle at 50% 50%, rgba(101, 67, 33, 0.12) 0px, rgba(101, 67, 33, 0.12) 3px, transparent 3px, transparent 9px),
+    radial-gradient(circle at 40% 35%, var(--wood-light), var(--wood-mid) 55%, var(--wood-dark) 100%);
+  box-shadow: 0 14px 32px var(--cute-shadow), inset 0 0 0 10px rgba(255, 255, 255, 0.15), inset 0 0 40px rgba(101, 67, 33, 0.35);
+  border: 6px solid var(--wood-dark);
+  /* 棋盤固定尺寸(每格座標為 `left/top: calc(50% + Npx)`,以本容器 900px
+     寬高為基準計算,不可用 CSS 縮小,否則座標系統會跑掉、格子彼此錯位)。
+     RWD 改由外層 `.cc-board-scroll` 提供橫向捲動視窗,見下方。 */
+  flex-shrink: 0;
+}
+
+/* 橫向捲動視窗(RWD):見 chineseCheckers.js `render` 內建立的
+   `.cc-board-scroll` 包裹元素。窄螢幕上棋盤寬度(900px)超出可視範圍時,
+   使用者可捲動或觸控滑動查看兩側棋子,確保任何棋子都不會被裁切/遮蔽而
+   看不到(即使縮放計算在特定瀏覽器上不準確,仍保證棋子可被捲動檢視)。 */
+.cc-board-scroll {
+  width: 100%;
   max-width: 100%;
-  border: 2px solid #444;
-  border-radius: 8px;
-  background-color: #2b2b2b;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  justify-content: center;
+  padding: 4px;
 }
 
 .cc-cell {
@@ -307,8 +405,9 @@ h1 {
   height: var(--cc-cell-size);
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background-color: #3d3d3d;
-  border: 1px solid #555;
+  background-color: #f3e0c4;
+  border: 1px solid rgba(101, 67, 33, 0.5);
+  box-shadow: inset 0 2px 3px rgba(101, 67, 33, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -320,9 +419,8 @@ h1 {
   outline-offset: -3px;
 }
 
-/* 合法移動目標外框提示(任務 5.3,Requirement 6.1, 6.2):與 `.selected` 之
-   實線外框高亮視覺明確區分,比照 checkers-game 既有 `.legal-target` 之
-   「格子中央半透明圓點」慣用視覺語言,唯換色以配合本功能自己的配色。 */
+/* 合法移動目標外框提示:與 `.selected` 之實線外框高亮視覺明確區分,採
+   格子中央半透明圓點慣用視覺語言。 */
 .cc-cell.legal-target::after {
   content: "";
   position: absolute;
@@ -333,62 +431,111 @@ h1 {
   height: 32%;
   border-radius: 50%;
   background-color: var(--cc-legal-target-highlight);
-  opacity: 0.8;
+  opacity: 0.85;
   pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------
-   結束回合/重新開局操作列(任務 5.3, 5.5,Requirement 5.4, 5.5, 2.4, 7.3)
+   結束回合/重新開局操作列(sticky 固定於頂部,避免圓形木盤較大時操作按鈕
+   被捲動出視窗外)
    -------------------------------------------------------------------------- */
 .cc-controls {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(4px);
+  border-radius: 16px;
+  padding: 8px 14px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06);
 }
 
 .cc-end-turn-button,
 .cc-restart-button {
-  padding: 8px 16px;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.cc-end-turn-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
+  padding: 8px 18px;
 }
 
 /* --------------------------------------------------------------------------
-   六色立體錐形棋子(任務 5.1,Requirement 3.1-3.3):以偏移的
-   radial-gradient 高光模擬光線打在錐形頂點的立體感,搭配 box-shadow
-   加強底部陰影,不使用圖片/SVG/WebGL。
+   六色立體錐形棋子:以偏移的 radial-gradient 高光模擬光線打在錐形頂點的
+   立體感,搭配 box-shadow 加強底部陰影,不使用圖片/SVG/WebGL。
    -------------------------------------------------------------------------- */
 .cc-piece {
   width: calc(var(--cc-cell-size) * 0.8);
   height: calc(var(--cc-cell-size) * 0.8);
   border-radius: 50%;
-  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.4);
 }
 
 .cc-piece-red {
-  background: radial-gradient(circle at 35% 30%, #ff8b76, var(--cc-piece-red) 60%, #6e1c11 100%);
+  background: radial-gradient(circle at 35% 30%, #ffd0d0, var(--cc-piece-red) 60%, #c23b3b 100%);
 }
 
 .cc-piece-blue {
-  background: radial-gradient(circle at 35% 30%, #7ec8f2, var(--cc-piece-blue) 60%, #123a52 100%);
+  background: radial-gradient(circle at 35% 30%, #d0f5f2, var(--cc-piece-blue) 60%, #1f8b83 100%);
 }
 
 .cc-piece-yellow {
-  background: radial-gradient(circle at 35% 30%, #fdf0a5, var(--cc-piece-yellow) 60%, #8a6d08 100%);
+  background: radial-gradient(circle at 35% 30%, #fff3c4, var(--cc-piece-yellow) 60%, #c79b0a 100%);
 }
 
 .cc-piece-green {
-  background: radial-gradient(circle at 35% 30%, #82e0aa, var(--cc-piece-green) 60%, #14522c 100%);
+  background: radial-gradient(circle at 35% 30%, #d7f5da, var(--cc-piece-green) 60%, #3a9a47 100%);
 }
 
 .cc-piece-purple {
-  background: radial-gradient(circle at 35% 30%, #d2a6e8, var(--cc-piece-purple) 60%, #4a2358 100%);
+  background: radial-gradient(circle at 35% 30%, #e6d9ff, var(--cc-piece-purple) 60%, #7752c9 100%);
 }
 
 .cc-piece-orange {
-  background: radial-gradient(circle at 35% 30%, #f8c39e, var(--cc-piece-orange) 60%, #7a3a0c 100%);
+  background: radial-gradient(circle at 35% 30%, #ffe2c2, var(--cc-piece-orange) 60%, #c67a2e 100%);
+}
+
+/* ==========================================================================
+   RWD:窄螢幕不縮小棋盤(縮太小會讓觸控難以精準點擊棋子),改為:
+   (1) 棋子/格子放大,方便手指觸控操作;
+   (2) 棋盤因此變得比螢幕寬,交由上方 `.board-container`/`.cc-board-scroll`
+       的橫向捲動視窗處理,可捲動或觸控滑動查看兩側棋子;
+   (3) `index.html` 的 viewport 設定未停用縮放(無 `user-scalable=no`/
+       `maximum-scale`),使用者仍可用雙指縮放自由拉近拉遠檢視戰局。
+   ========================================================================== */
+@media (max-width: 720px) {
+  body {
+    padding: 16px 8px;
+  }
+
+  .game-container {
+    padding: 20px 12px 28px;
+    border-radius: 20px;
+  }
+
+  h1 {
+    font-size: 1.4rem;
+  }
+
+  .game-select-options button,
+  .mode-select-options button {
+    font-size: 0.95rem;
+    padding: 12px 20px;
+  }
+
+  :root {
+    --square-size: 72px;
+    --cc-cell-size: 38px;
+  }
+}
+
+@media (max-width: 480px) {
+  .game-select-options,
+  .mode-select-options,
+  .cc-seat-selection-counts,
+  .cc-seat-toggles {
+    gap: 8px;
+  }
+
+  :root {
+    --square-size: 80px;
+    --cc-cell-size: 44px;
+  }
 }

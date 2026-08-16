@@ -1,0 +1,5 @@
+# AI-assisted development tooling (Kiro-style spec-driven workflow, Claude Code)
+# Keep these out of the public repo -- internal planning docs, not game source.
+.kiro/
+.claude/
+CLAUDE.md

@@ -1056,9 +1056,19 @@ const ChineseCheckersUIController = {
 
       boardWrapper.appendChild(controlsEl);
 
+      // RWD:棋盤本身維持固定 900px 版面尺寸(格子座標以此為基準計算,
+      // 不可縮小,否則座標系統會跑掉),改由外層 `.cc-board-scroll` 提供
+      // 橫向捲動視窗(`overflow-x: auto`),讓棋盤在任何螢幕寬度下皆可透過
+      // 捲動/觸控滑動完整檢視,不會有任何棋子被裁切而看不到(見使用者
+      // 回饋:純靠縮放在極窄手機或不支援 `zoom` 的瀏覽器上可能仍然溢出或
+      // 遮蔽兩側棋子)。
+      const boardScrollEl = document.createElement("div");
+      boardScrollEl.className = "cc-board-scroll";
+
       const boardEl = document.createElement("div");
       boardEl.className = "chinese-checkers-board";
-      boardWrapper.appendChild(boardEl);
+      boardScrollEl.appendChild(boardEl);
+      boardWrapper.appendChild(boardScrollEl);
 
       container.appendChild(boardWrapper);
     }
