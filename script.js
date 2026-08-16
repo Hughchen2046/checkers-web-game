@@ -96,9 +96,106 @@ const GameState = {
 /**
  * RulesEngine
  * 提供純函式驗證與套用西洋跳棋規則,不依賴 DOM。
- * (getLegalMoves / applyMove / isGameOver / getWinner 將於後續任務實作)
+ * (isGameOver / getWinner 將於後續任務實作;吃子/強制吃子/國王規則將於
+ * 任務 2.2、2.3 擴充 getLegalMoves / applyMove)
+ *
+ * 型別對應(design.md「RulesEngine」元件之 Move / RulesEngineService):
+ *   interface Move {
+ *     from: Position;
+ *     to: Position;
+ *     captures: Position[]; // 本任務(2.1)恆為空陣列,無吃子邏輯
+ *   }
+ *   interface RulesEngineService {
+ *     getLegalMoves(state: GameState, player: Player): Move[];
+ *     applyMove(state: GameState, move: Move): GameState;
+ *   }
+ *
+ * 本任務(2.1)範圍:僅處理一般棋子(非國王)沿己方前進方向的單步斜向移動。
+ * 前進方向沿用 GameState 之慣例(black 起始於 row 0-2,red 起始於
+ * row 5-7,red 先手):red 前進方向為 row 遞減,black 前進方向為 row 遞增。
  */
-const RulesEngine = {};
+const RulesEngine = {
+  /**
+   * 各玩家一般棋子的前進方向(row 增量)。
+   */
+  _FORWARD_ROW_DELTA: {
+    red: -1,
+    black: 1,
+  },
+
+  /**
+   * 回傳指定玩家目前所有合法走法。
+   * 本任務範圍:僅一般棋子沿前進方向的單步斜向移動,目標格須在棋盤內且為空。
+   * (不含吃子/強制吃子——任務 2.2;不含國王雙向移動——任務 2.3)
+   * @param {object} state GameState
+   * @param {"red"|"black"} player
+   * @returns {{from: {row:number,col:number}, to: {row:number,col:number}, captures: []}[]}
+   */
+  getLegalMoves(state, player) {
+    const moves = [];
+    const { board } = state;
+    const rowDelta = RulesEngine._FORWARD_ROW_DELTA[player];
+    if (rowDelta === undefined) return moves;
+
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const piece = board[row][col];
+        if (!piece || piece.player !== player) continue;
+        // 本任務(2.1)僅處理一般棋子;國王移動於任務 2.3 擴充。
+        if (piece.isKing) continue;
+
+        const targetRow = row + rowDelta;
+        for (const colDelta of [-1, 1]) {
+          const targetCol = col + colDelta;
+          if (!RulesEngine._isOnBoard(targetRow, targetCol)) continue;
+          if (board[targetRow][targetCol] !== null) continue;
+
+          moves.push({
+            from: { row, col },
+            to: { row: targetRow, col: targetCol },
+            captures: [],
+          });
+        }
+      }
+    }
+
+    return moves;
+  },
+
+  /**
+   * 判斷座標是否在 8x8 棋盤範圍內。
+   * @param {number} row
+   * @param {number} col
+   * @returns {boolean}
+   */
+  _isOnBoard(row, col) {
+    return row >= 0 && row <= 7 && col >= 0 && col <= 7;
+  },
+
+  /**
+   * 套用一個一般移動:將棋子從 move.from 移至 move.to,並切換 currentPlayer。
+   * 不可變更新——回傳新的 GameState,不修改傳入的 state 或其巢狀物件。
+   * 本任務(2.1)範圍:不處理吃子移除(move.captures 恆為空)、不處理升變。
+   * @param {object} state GameState
+   * @param {{from: {row:number,col:number}, to: {row:number,col:number}, captures: []}} move
+   * @returns {object} 新的 GameState
+   */
+  applyMove(state, move) {
+    const newBoard = state.board.map((row) => row.slice());
+
+    const piece = newBoard[move.from.row][move.from.col];
+    newBoard[move.from.row][move.from.col] = null;
+    newBoard[move.to.row][move.to.col] = { ...piece };
+
+    const nextPlayer = state.currentPlayer === "red" ? "black" : "red";
+
+    return {
+      ...state,
+      board: newBoard,
+      currentPlayer: nextPlayer,
+    };
+  },
+};
 
 /**
  * AIEngine
