@@ -49,8 +49,8 @@
   - _Requirements: 7.1, 7.4_
   - _Depends: 3.2_
 
-- [ ] 4. AIEngine:貪婪啟發式補位邏輯
-- [ ] 4.1 距離啟發式與 selectMove
+- [x] 4. AIEngine:貪婪啟發式補位邏輯
+- [x] 4.1 距離啟發式與 selectMove
   - 實作評分函式:以棋子與其 `targetCorner` 的立方座標距離計算推進程度
   - 實作 `selectMove(state, playerIndex)`:取得合法走法後選擇最大化推進的走法;連續跳吃情境下比較「繼續跳吃」與「結束回合」何者推進更多
   - 若理論上無任何合法走法,以等效 `endTurnWithoutFurtherJump` 略過該席位,不得中斷對局

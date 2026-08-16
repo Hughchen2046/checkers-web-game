@@ -474,9 +474,119 @@ const ChineseCheckersRulesEngine = {
 /**
  * ChineseCheckersAIEngine
  * 為 AI 補位席位以貪婪啟發式選擇走法(design.md「ChineseCheckersAIEngine」
- * 元件)。任務 1.1 範圍:僅建立空殼命名空間,實作為後續任務(4.1+)之職責。
+ * 元件,Requirement 8.1-8.4)。任務 4.1 範圍:距離啟發式評分函式與
+ * `selectMove(state, playerIndex)`。不直接操作 DOM,不修改傳入的 `state`
+ * (design.md Invariants)。
  */
-const ChineseCheckersAIEngine = {};
+const ChineseCheckersAIEngine = {
+  /**
+   * 各星角(0-5)之「中心代表點」快取(以立方座標之非整數平均值表示,計算
+   * 距離時仍可套用標準六角格距離公式,不要求代表點本身為棋盤上的合法格)。
+   * 代表點選擇:該星角 10 個格子的立方座標「質心」(centroid)——選擇質心
+   * 而非「星角內任一最近格」的理由(CONCERNS 亦有說明):質心對星角內
+   * 10 格的位置一視同仁,不偏向星角邊緣的特定格子,且計算方式單純、與
+   * `getCornerPointCells` 的唯一產生來源保持一致,不需另行決定「哪一格
+   * 最具代表性」。以 `cornerIndex` 為鍵延遲計算並快取,避免重複計算。
+   */
+  _targetCenterCache: {},
+
+  /**
+   * 計算並快取指定星角索引(0-5)的中心代表點(見 `_targetCenterCache`
+   * 文件說明)。
+   * @param {number} cornerIndex 星角索引(0-5)
+   * @returns {{x:number,y:number,z:number}}
+   */
+  _targetCenter(cornerIndex) {
+    if (ChineseCheckersAIEngine._targetCenterCache[cornerIndex]) {
+      return ChineseCheckersAIEngine._targetCenterCache[cornerIndex];
+    }
+
+    const cells = ChineseCheckersRulesEngine.getCornerPointCells(cornerIndex);
+    const sum = cells.reduce(
+      (acc, c) => ({ x: acc.x + c.x, y: acc.y + c.y, z: acc.z + c.z }),
+      { x: 0, y: 0, z: 0 }
+    );
+    const center = { x: sum.x / cells.length, y: sum.y / cells.length, z: sum.z / cells.length };
+    ChineseCheckersAIEngine._targetCenterCache[cornerIndex] = center;
+    return center;
+  },
+
+  /**
+   * 標準六角格立方座標距離公式:`(|dx| + |dy| + |dz|) / 2`。`b` 不要求為
+   * 棋盤上的合法格(用於與 `_targetCenter` 之非整數質心比較),公式對任意
+   * 滿足 x+y+z=0 的座標皆成立,質心座標亦滿足此條件(各分量之和為 0 的
+   * 座標平均值仍滿足和為 0)。
+   * @param {{x:number,y:number,z:number}} a
+   * @param {{x:number,y:number,z:number}} b
+   * @returns {number}
+   */
+  _hexDistance(a, b) {
+    return (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z)) / 2;
+  },
+
+  /**
+   * 計算指定座標與其所屬玩家 `targetCorner` 中心代表點的距離,作為「該棋子
+   * 距離到家還有多遠」的推進度量(距離越小代表越接近目標)。
+   * @param {{x:number,y:number,z:number}} coord
+   * @param {number} targetCorner 星角索引(0-5)
+   * @returns {number}
+   */
+  _distanceToTarget(coord, targetCorner) {
+    return ChineseCheckersAIEngine._hexDistance(coord, ChineseCheckersAIEngine._targetCenter(targetCorner));
+  },
+
+  /**
+   * 為指定玩家在目前狀態下選擇一個走法(design.md Service Interface;
+   * Requirement 8.1, 8.2, 8.4)。
+   *
+   * 演算法(貪婪啟發式,見 research.md「AI 補位採用貪婪啟發式」決策):
+   * 1. 取得 `RulesEngine.getLegalMoves(state, playerIndex)`;若為空陣列,
+   *    回傳 `null`(design.md Postconditions 之防禦性情境,理論上不應發生)。
+   * 2. 對每個候選走法計算「推進量」= 移動前(`move.from`)與目標中心的距離
+   *    減去移動後(`move.to`)與目標中心的距離(正值代表推進,負值代表
+   *    後退)。選擇推進量最大的走法(同分時取先出現者,確保決定性行為)。
+   * 3. 若 `state.continuingPiece` 非 `null`(連續跳吃鏈中,任務 3.2 已確認
+   *    跳吃鏈不會自然耗盡,見 tasks.md「Implementation Notes」——棋子幾乎
+   *    必然可「反向跳回」剛離開的空格),`getLegalMoves` 僅回傳該棋子的
+   *    後續跳吃選項:僅當最佳跳吃走法的推進量嚴格大於 0(即真的讓棋子淨
+   *    推進,而非反向跳回或原地打轉的中性/後退走法)才回傳該走法;否則
+   *    回傳字面值 `"end-turn"`,交由呼叫端呼叫
+   *    `RulesEngine.endTurnWithoutFurtherJump`。
+   *
+   * 不修改傳入的 `state`(design.md Invariants):僅讀取 `state`,未對其
+   * 任何欄位或巢狀結構(包含 `state.cells`)進行寫入。
+   * @param {object} state ChineseCheckersGameState
+   * @param {number} playerIndex `PlayerSeat.index`
+   * @returns {{from:object,to:object,isJump:boolean}|"end-turn"|null}
+   */
+  selectMove(state, playerIndex) {
+    const legalMoves = ChineseCheckersRulesEngine.getLegalMoves(state, playerIndex);
+    if (legalMoves.length === 0) {
+      return null;
+    }
+
+    const player = state.players.find((p) => p.index === playerIndex);
+    const targetCorner = player.targetCorner;
+
+    let bestMove = null;
+    let bestImprovement = -Infinity;
+    for (const move of legalMoves) {
+      const distanceBefore = ChineseCheckersAIEngine._distanceToTarget(move.from, targetCorner);
+      const distanceAfter = ChineseCheckersAIEngine._distanceToTarget(move.to, targetCorner);
+      const improvement = distanceBefore - distanceAfter;
+      if (improvement > bestImprovement) {
+        bestImprovement = improvement;
+        bestMove = move;
+      }
+    }
+
+    if (state.continuingPiece !== null && bestImprovement <= 0) {
+      return "end-turn";
+    }
+
+    return bestMove;
+  },
+};
 
 /**
  * ChineseCheckersUIController
