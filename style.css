@@ -208,13 +208,17 @@ button:disabled {
    詳見下方 .chinese-checkers-board)。
    -------------------------------------------------------------------------- */
 .board-container {
-  display: flex;
-  justify-content: center;
   /* RWD:棋盤含邊框固定寬度(座標/格線皆以此為基準,不可用 CSS 縮小其
      版面尺寸),改提供橫向捲動視窗,窄螢幕上可捲動/觸控滑動查看完整棋盤,
-     確保任何棋子都不會被裁切而看不到。 */
+     確保任何棋子都不會被裁切而看不到。
+     注意:刻意不使用 `display:flex; justify-content:center` 置中——當置中
+     內容比容器寬時,多數瀏覽器會讓「置中前」超出容器起點左側的那一段內容
+     永遠無法捲動/點擊到(常見的 flexbox 置中溢位陷阱)。改以 `.board` 自身
+     `margin: 0 auto` 置中:內容變寬時會自動貼齊左邊而非置中,但可完整捲動
+     到任何位置,不會有卡住看不到的區域(見使用者回饋)。 */
   max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   padding: 4px;
 }
@@ -231,8 +235,10 @@ button:disabled {
   box-shadow: 0 10px 24px var(--cute-shadow);
   position: relative;
   /* 棋盤固定尺寸(格線座標以此為基準,不可用 CSS 縮小),RWD 改由外層
-     `.board-container` 提供橫向捲動視窗(見上方),不在此處縮放。 */
+     `.board-container` 提供橫向捲動視窗(見上方)。`margin: 0 auto` 取代
+     父層 flexbox 置中,避免置中溢位陷阱導致部分棋子無法捲動檢視。 */
   flex-shrink: 0;
+  margin: 0 auto;
 }
 
 /* --------------------------------------------------------------------------
@@ -381,21 +387,27 @@ button:disabled {
   border: 6px solid var(--wood-dark);
   /* 棋盤固定尺寸(每格座標為 `left/top: calc(50% + Npx)`,以本容器 900px
      寬高為基準計算,不可用 CSS 縮小,否則座標系統會跑掉、格子彼此錯位)。
-     RWD 改由外層 `.cc-board-scroll` 提供橫向捲動視窗,見下方。 */
+     RWD 改由外層 `.cc-board-scroll` 提供橫向捲動視窗,見下方。`margin: 0
+     auto` 置中(容器變窄時自動貼齊左邊,不使用 flexbox 置中,避免下方
+     `.cc-board-scroll` 說明之置中溢位陷阱)。 */
   flex-shrink: 0;
+  margin: 0 auto;
 }
 
 /* 橫向捲動視窗(RWD):見 chineseCheckers.js `render` 內建立的
    `.cc-board-scroll` 包裹元素。窄螢幕上棋盤寬度(900px)超出可視範圍時,
    使用者可捲動或觸控滑動查看兩側棋子,確保任何棋子都不會被裁切/遮蔽而
-   看不到(即使縮放計算在特定瀏覽器上不準確,仍保證棋子可被捲動檢視)。 */
+   看不到。刻意不使用 `display:flex; justify-content:center` 置中——多數
+   瀏覽器對「置中內容比容器寬」的情況,會讓置中前超出容器起點左側的那一段
+   內容永遠無法捲動/點擊到(常見的 flexbox 置中溢位陷阱,正是先前手機版
+   棋子被卡住看不到、也滑不過去的成因)。改由 `.chinese-checkers-board`
+   自身 `margin: 0 auto` 置中,可完整捲動到任何位置。 */
 .cc-board-scroll {
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-  display: flex;
-  justify-content: center;
   padding: 4px;
 }
 
