@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>西洋跳棋 Checkers</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="game-container">
+    <h1>西洋跳棋 Checkers</h1>
+
+    <section id="mode-select" class="mode-select">
+      <h2>選擇對戰模式</h2>
+      <button id="mode-local" type="button" data-mode="local-two-player">本機雙人對戰</button>
+      <button id="mode-ai" type="button" data-mode="vs-ai">對電腦 AI 對戰</button>
+    </section>
+
+    <section id="status-panel" class="status-panel">
+      <p id="turn-indicator" class="turn-indicator"></p>
+      <p id="result-message" class="result-message"></p>
+      <button id="restart-button" type="button" class="restart-button">重新開局</button>
+    </section>
+
+    <section id="board-container" class="board-container">
+      <div id="board" class="board"></div>
+    </section>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

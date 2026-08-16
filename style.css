@@ -1,0 +1,143 @@
+/* ==========================================================================
+   西洋跳棋 Checkers - 基礎樣式骨架
+   ========================================================================== */
+
+:root {
+  --square-size: 60px;
+  --board-squares: 8;
+  --light-square: #eeeed2;
+  --dark-square: #769656;
+  --piece-red: #c0392b;
+  --piece-black: #2c2c2c;
+  --piece-border: #f5f5f5;
+  --selected-highlight: #f1c40f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: "Segoe UI", "Microsoft JhengHei", Arial, sans-serif;
+  background-color: #202020;
+  color: #f0f0f0;
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+
+.game-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+h1 {
+  margin: 0;
+}
+
+/* --------------------------------------------------------------------------
+   模式選擇區
+   -------------------------------------------------------------------------- */
+.mode-select {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-select button {
+  padding: 8px 16px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   回合 / 勝負訊息區
+   -------------------------------------------------------------------------- */
+.status-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+}
+
+.turn-indicator {
+  font-weight: bold;
+}
+
+.result-message {
+  color: #f1c40f;
+  font-weight: bold;
+}
+
+.restart-button {
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   棋盤:8x8 深淺交錯格線骨架(以背景漸層產生棋盤格,尚未由 JS 產生格子元素)
+   -------------------------------------------------------------------------- */
+.board-container {
+  display: flex;
+  justify-content: center;
+}
+
+.board {
+  width: calc(var(--square-size) * var(--board-squares));
+  height: calc(var(--square-size) * var(--board-squares));
+  background-color: var(--light-square);
+  background-image:
+    linear-gradient(45deg, var(--dark-square) 25%, transparent 25%, transparent 75%, var(--dark-square) 75%),
+    linear-gradient(45deg, var(--dark-square) 25%, transparent 25%, transparent 75%, var(--dark-square) 75%);
+  background-size: calc(var(--square-size) * 2) calc(var(--square-size) * 2);
+  background-position: 0 0, var(--square-size) var(--square-size);
+  border: 2px solid #444;
+  position: relative;
+}
+
+/* --------------------------------------------------------------------------
+   棋盤格與棋子外觀骨架(供後續任務以 JS 產生對應元素時使用)
+   -------------------------------------------------------------------------- */
+.square {
+  width: var(--square-size);
+  height: var(--square-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.square.selected {
+  outline: 3px solid var(--selected-highlight);
+  outline-offset: -3px;
+}
+
+.piece {
+  width: calc(var(--square-size) * 0.75);
+  height: calc(var(--square-size) * 0.75);
+  border-radius: 50%;
+  border: 2px solid var(--piece-border);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.piece.red {
+  background-color: var(--piece-red);
+}
+
+.piece.black {
+  background-color: var(--piece-black);
+}
+
+.piece.king::after {
+  content: "\2654";
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--piece-border);
+  font-size: 1.1rem;
+}
