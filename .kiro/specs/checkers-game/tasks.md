@@ -148,8 +148,8 @@
   - _Boundary: UIController_
   - _Depends: 7.1_
 
-- [ ] 9. Validation:棋類選擇外殼與提示功能驗證
-- [ ]* 9.1 AppShell 單元測試與既有測試回歸確認
+- [x] 9. Validation:棋類選擇外殼與提示功能驗證
+- [x]* 9.1 AppShell 單元測試與既有測試回歸確認
   - 撰寫測試驗證:選擇西洋跳棋時正確呼叫 `CheckersApp.start` 並隱藏 `#game-select`;選擇中國跳棋且 `window.ChineseCheckersApp` 不存在時顯示尚未推出訊息且不拋例外;`showGameSelect` 正確還原棋類選擇畫面
   - 確認既有 83 項測試於 `require` 路徑改為 `../checkers.js` 後全數通過,無回歸
   - 觀察結果:`node --test` 執行後,新增與既有測試合計全數通過
@@ -157,14 +157,14 @@
   - _Boundary: AppShell_
   - _Depends: 7.1, 7.2, 7.3, 7.4_
 
-- [ ]* 9.2 合法移動提示測試
+- [x]* 9.2 合法移動提示測試
   - 撰寫測試驗證 `buildRenderModel` 在選取/未選取棋子時,合法移動目標集合與 `RulesEngine.getLegalMoves` 過濾結果一致
   - 觀察結果:對應測試全數通過
   - _Requirements: 10.1, 10.4_
   - _Boundary: UIController_
   - _Depends: 8.1_
 
-- [ ]* 9.3 人工瀏覽器驗證新流程
+- [x]* 9.3 人工瀏覽器驗證新流程
   - 開啟 `index.html`,確認先顯示棋類選擇畫面;選擇西洋跳棋後行為與先前一致;選取棋子後合法目標外框正確顯示;重新開局後返回棋類選擇畫面;點擊中國跳棋顯示尚未推出訊息
   - 觀察結果:五項情境人工確認皆符合預期,且瀏覽器主控台無錯誤(參考任務 6.2 教訓:純程式碼閱讀無法發現 CSS 排版類問題,務必實際開啟瀏覽器確認)
   - _Requirements: 1.1, 6.1, 6.4, 8.3, 9.1, 9.2, 9.3, 9.4, 10.1, 10.2, 10.3, 10.4_
@@ -178,3 +178,4 @@
 - 任務 5.2 發現並修正真實 bug:`maybeRunAiTurn` 先前只在「AI 無合法走法」時設定 `status`,未檢查「AI 自己的走法直接獲勝」(例如吃掉玩家最後一顆棋子)的情境。已抽出共用函式 `_applyMoveAndUpdateStatus`,供 `handleSquareClick` 與 `maybeRunAiTurn` 共用,套用移動後一併呼叫 `RulesEngine.isGameOver`/`getWinner` 設定 `status`。
 - 任務 6.1 已由任務 2.1-2.4 過程中建立的 `tests/rulesEngine*.test.js`(41 項測試)完整覆蓋,不再重複派工。
 - 任務 6.2(端對端情境驗證)所需的邏輯層行為已由 `tests/uiController*.test.js` 涵蓋(pure function 層級)。真人於瀏覽器手動開啟 `index.html` 確認時,發現真實排版 bug:`.board` 未覆寫全域 `box-sizing: border-box`,導致 `border` 讓內容區寬度被吃掉 4px,480px 寬度容不下 8 顆 60px 棋格,第 8 格被迫換行,造成鋸齒狀排版(純 CSS 佈局問題,先前所有 UIController 審查僅靠程式碼閱讀未能發現,因環境無 headless browser)。修正方式:`.board` 明確設定 `box-sizing: content-box`,使 `calc()` 計算的寬高僅代表內容區,`border` 於外側額外佔用空間。修正後經人工瀏覽器確認棋盤顯示正常。
+- 任務 7-9(棋類選擇外殼、合法移動提示)完成後,經真人瀏覽器確認 5 項情境(先顯示棋類選擇畫面、西洋跳棋既有行為不變、合法移動目標藍點提示與選取棋子黃框明確區分、重新開局返回棋類選擇畫面、中國跳棋顯示尚未推出且無主控台錯誤)全數通過。`chinese-checkers-game` spec 實作時應沿用同一套 `.hidden` 顯示/隱藏慣例與 `AppShell.showGameSelect`/`window.ChineseCheckersApp.start(container, { onExit })` 整合契約(見 design.md),不另行發明。
