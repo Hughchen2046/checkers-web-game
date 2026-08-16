@@ -83,7 +83,7 @@
   - _Requirements: 6.1, 6.2, 6.3_
   - _Depends: 3.2, 4.2_
 
-- [ ] 5.2 勝負顯示與重新開局流程
+- [x] 5.2 勝負顯示與重新開局流程
   - 對局結束(`RulesEngine.isGameOver` 為真)時顯示勝負訊息,並阻擋後續任何棋子操作
   - 提供重新開局按鈕,點擊後允許重新選擇對戰模式並以 `createInitialState` 開始新對局
   - 觀察結果:對局分出勝負後畫面顯示明確的勝方訊息且棋盤操作被阻擋;點擊重新開局後棋盤回到初始佈局並可重新選擇模式
@@ -110,3 +110,4 @@
 - 測試套件使用 Node 內建 `node:test`,無 `package.json`。於本專案 Node v24.8.0 / Windows 環境下,`node --test tests/`(帶目錄路徑)會拋出 `MODULE_NOT_FOUND`;請一律使用不帶路徑的 `node --test`(預設探索 `tests/` 底下 `*.test.js`)作為標準驗證指令。
 - 任務 3.2 第一輪審查發現真實 bug:`handleSquareClick` 套用移動後未更新 `selected`,導致選取狀態停留在已離開的原格,且破壞連續跳吃的自然點擊流程(需重選才能繼續)。修正方式:套用移動後,若新狀態有 `forcedContinuation` 則將 `selected` 設為該位置,否則設為 `null`。後續若有類似「套用完 RulesEngine 回傳值後,UI 端衍生欄位未同步更新」的模式,應優先檢查。
 - 任務 4.2 確立慣例:本機玩家固定為 `red`(先手),電腦 AI 固定為 `black`,對應常數為 `UIController._HUMAN_PLAYER`/`UIController._AI_PLAYER`。任務 5.1(模式選擇 UI)應沿用此慣例,不應另行定義。
+- 任務 5.2 發現並修正真實 bug:`maybeRunAiTurn` 先前只在「AI 無合法走法」時設定 `status`,未檢查「AI 自己的走法直接獲勝」(例如吃掉玩家最後一顆棋子)的情境。已抽出共用函式 `_applyMoveAndUpdateStatus`,供 `handleSquareClick` 與 `maybeRunAiTurn` 共用,套用移動後一併呼叫 `RulesEngine.isGameOver`/`getWinner` 設定 `status`。

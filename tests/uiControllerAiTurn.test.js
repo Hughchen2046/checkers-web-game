@@ -56,6 +56,11 @@ test("maybeRunAiTurn: 對電腦 AI 模式下輪到電腦(black)時,自動套用�
   const board = createEmptyBoard();
   // black 棋子在 (1,0),四周空曠 -> 必有一般移動可走(前進方向 row 遞增)
   board[1][0] = { player: "black", isKing: false };
+  // 任務 5.2:maybeRunAiTurn 現會在電腦每步之後檢查 RulesEngine.isGameOver,
+  // 若 red 陣營棋子數為 0 則視為對局已結束。保留一顆 red 棋子存在(棋盤上
+  // 與此步走法無關的位置),確保此測試驗證的是單純的「電腦走一般移動、
+  // 回合交回玩家」流程,而非提前觸發「無棋子」勝負判定。
+  board[7][0] = { player: "red", isKing: false };
   const state = createState({ board, currentPlayer: "black" });
 
   const newState = UIController.maybeRunAiTurn(state);

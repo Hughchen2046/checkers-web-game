@@ -715,7 +715,21 @@ const UIController = {
       squares,
       turnText: UIController._turnText(state.currentPlayer),
       currentPlayer: state.currentPlayer,
+      resultText: UIController._resultText(state.status),
     };
+  },
+
+  /**
+   * 依 `state.status` 產生對局結束訊息文字(Requirement 5.1, 5.2, 8.3 相關;
+   * 任務 5.2)。對局進行中(`"in-progress"`)回傳空字串,供 `render` 清空
+   * `#result-message`,避免重新開局後殘留上一局的勝負訊息。
+   * @param {"in-progress"|"red-wins"|"black-wins"} status
+   * @returns {string}
+   */
+  _resultText(status) {
+    if (status === "red-wins") return "紅方獲勝!";
+    if (status === "black-wins") return "黑方獲勝!";
+    return "";
   },
 
   /**
@@ -754,6 +768,8 @@ const UIController = {
     boardContainer: "board-container",
     modeLocalButton: "mode-local",
     modeAiButton: "mode-ai",
+    resultMessage: "result-message",
+    restartButton: "restart-button",
   },
 
   /**
@@ -782,9 +798,17 @@ const UIController = {
 
     const boardEl = document.getElementById(UIController._DOM_IDS.board);
     const turnEl = document.getElementById(UIController._DOM_IDS.turnIndicator);
+    const resultEl = document.getElementById(UIController._DOM_IDS.resultMessage);
 
     if (turnEl) {
       turnEl.textContent = model.turnText;
+    }
+
+    if (resultEl) {
+      // 任務 5.2(Requirement 5.1, 5.2, 8.3):對局結束時顯示明確勝方訊息;
+      // 對局進行中(含重新開局後的全新對局)`resultText` 為空字串,清空
+      // 上一局可能殘留的訊息文字。
+      resultEl.textContent = model.resultText;
     }
 
     if (!boardEl) {
@@ -868,6 +892,14 @@ const UIController = {
       return state;
     }
 
+    // Requirement 5.3(任務 5.2):對局已分出勝負後,不再允許任何一方繼續操作
+    // 棋盤——選取棋子與套用走法皆應被阻擋。此檢查置於座標合法性檢查之後、
+    // 其餘所有分支之前,確保無論點擊的是己方棋子、對方棋子或空格,對局結束
+    // 後一律為 no-op(回傳原 state 參照)。
+    if (state.status !== "in-progress") {
+      return state;
+    }
+
     const { row, col } = position;
     const clickedPiece = state.board[row][col];
     const legalMoves = RulesEngine.getLegalMoves(state, state.currentPlayer);
@@ -909,22 +941,40 @@ const UIController = {
       );
 
       if (matchingMove) {
-        const movedState = RulesEngine.applyMove(state, matchingMove);
-        // RulesEngine.applyMove 不負責維護 `selected`(職責邊界屬 UIController)。
-        // 若移動後仍有 forcedContinuation(連續吃子鎖定中),selected 必須指向
-        // 該棋子的新位置,讓玩家可直接點擊下一個吃子目標,不需重新點擊該棋子
-        // (Requirement 3.3 自然連續吃子流程);否則(回合已結束)selected 應
-        // 清空,避免殘留指向舊(可能已空)格子(Requirement 8.2)。
-        return {
-          ...movedState,
-          selected: movedState.forcedContinuation
-            ? { ...movedState.forcedContinuation }
-            : null,
-        };
+        return UIController._applyMoveAndUpdateStatus(state, matchingMove);
       }
     }
 
     return state;
+  },
+
+  /**
+   * 共用邏輯(任務 5.2):套用一個走法並在套用後檢查對局是否結束
+   * (`RulesEngine.isGameOver`),若是則將 `status` 設為對應的
+   * `"<winner>-wins"`(Requirement 5.1, 5.2)。同時比照既有慣例維護
+   * `selected`——連續吃子中(`forcedContinuation` 非空)指向鎖定棋子的新
+   * 位置,否則清空。供 `handleSquareClick`(玩家走法)與 `maybeRunAiTurn`
+   * (電腦走法)共用,確保「移動導致對局結束」在兩種行動來源下皆一致地
+   * 反映至 `status`,不因走法來自玩家或電腦而遺漏(對稱於
+   * design.md「RulesEngine 不修改 status——反映至 status 屬於 UIController
+   * 職責」之分工)。
+   * @param {object} state GameState(呼叫前 `state.status` 恆為 "in-progress")
+   * @param {{from:{row:number,col:number}, to:{row:number,col:number}, captures:{row:number,col:number}[]}} move
+   * @returns {object} 新的 GameState
+   */
+  _applyMoveAndUpdateStatus(state, move) {
+    const movedState = RulesEngine.applyMove(state, move);
+    const status = RulesEngine.isGameOver(movedState)
+      ? `${RulesEngine.getWinner(movedState)}-wins`
+      : movedState.status;
+
+    return {
+      ...movedState,
+      status,
+      selected: movedState.forcedContinuation
+        ? { ...movedState.forcedContinuation }
+        : null,
+    };
   },
 
   /**
@@ -943,9 +993,13 @@ const UIController = {
    *      b. 若回傳 `null`(電腦無合法走法):依 Requirement 5.2/7.4,判定
    *         `RulesEngine.getWinner(state)`(此時必為玩家)獲勝,設定
    *         `status` 為對應的 `"<winner>-wins"`,結束迴圈。
-   *      c. 若回傳一個 Move:透過 `RulesEngine.applyMove` 套用,並比照
-   *         `handleSquareClick` 的既有慣例維護 `selected`(連續吃子中指向
-   *         鎖定棋子的新位置,否則清空)。
+   *      c. 若回傳一個 Move:透過共用的 `_applyMoveAndUpdateStatus` 套用
+   *         (與 `handleSquareClick` 共用同一邏輯),除維護 `selected`(連續
+   *         吃子中指向鎖定棋子的新位置,否則清空)外,亦檢查
+   *         `RulesEngine.isGameOver`——若電腦此步走法本身已導致對局結束
+   *         (例如吃掉玩家最後一顆棋子),設定對應的 `status`(任務 5.2 修正
+   *         此前僅涵蓋「電腦無合法走法」單一終局路徑的缺漏,Requirement
+   *         5.1)。
    *      d. 迴圈結束條件:套用走法後,若 `currentPlayer` 仍為 `_AI_PLAYER`
    *         (連續吃子的 `forcedContinuation` 使電腦回合尚未結束),不等待
    *         (不存在的)玩家點擊,直接回到步驟 a 繼續電腦的下一步吃子;
@@ -979,13 +1033,12 @@ const UIController = {
         break;
       }
 
-      const movedState = RulesEngine.applyMove(currentState, move);
-      currentState = {
-        ...movedState,
-        selected: movedState.forcedContinuation
-          ? { ...movedState.forcedContinuation }
-          : null,
-      };
+      // 任務 5.2:比照 handleSquareClick 使用共用的
+      // `_applyMoveAndUpdateStatus`,確保電腦此步走法本身若已導致對局結束
+      // (例如吃掉玩家最後一顆棋子)也會正確設定 status——而不僅是「電腦
+      // 下一步無合法走法」這一種終局路徑(任務 4.2 僅涵蓋後者,前者原本
+      // 遺漏,已一併修正)。
+      currentState = UIController._applyMoveAndUpdateStatus(currentState, move);
     }
 
     return currentState;
@@ -1062,6 +1115,33 @@ const UIController = {
   },
 
   /**
+   * DOM 事件監聽層(薄層,任務 5.2):玩家點擊「重新開局」按鈕時,回到
+   * 模式選擇畫面,讓玩家可重新選擇對戰模式(Requirement 5.4, 6.4, 8.3)——
+   * 而非直接以同一模式靜默開新局。刻意重用 `_onModeButtonClick` 所建立的
+   * 顯示切換邏輯(隱藏 #status-panel、#board-container,顯示 #mode-select),
+   * 但反向操作;並清空 `UIController._state`,避免玩家重新選擇模式前,若有
+   * 任何殘留邏輯讀取到上一局的舊狀態而顯示過期棋盤。實際開新局仍延遲到玩家
+   * 於 #mode-select 再次點擊「本機雙人」或「對電腦 AI」按鈕、由既有的
+   * `_onModeButtonClick`(呼叫 `startNewGame` -> `GameState.createInitialState`)
+   * 處理,與頁面初始載入的流程完全一致,不重複實作開局邏輯。
+   * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
+   * (詳見狀態報告 CONCERNS)。
+   */
+  _onRestartButtonClick() {
+    const modeSelectEl = document.getElementById(UIController._DOM_IDS.modeSelect);
+    const statusPanelEl = document.getElementById(UIController._DOM_IDS.statusPanel);
+    const boardContainerEl = document.getElementById(UIController._DOM_IDS.boardContainer);
+    const resultEl = document.getElementById(UIController._DOM_IDS.resultMessage);
+
+    if (statusPanelEl) statusPanelEl.classList.add("hidden");
+    if (boardContainerEl) boardContainerEl.classList.add("hidden");
+    if (modeSelectEl) modeSelectEl.classList.remove("hidden");
+    if (resultEl) resultEl.textContent = "";
+
+    UIController._state = null;
+  },
+
+  /**
    * 進入點:於 `DOMContentLoaded` 後綁定模式選擇按鈕的點擊事件
    * (Requirement 6.1)。與任務 3.1 的暫時性行為不同,不再於頁面載入時
    * 直接以硬編碼模式建立並渲染對局——改為先顯示 #mode-select 模式選擇
@@ -1072,6 +1152,7 @@ const UIController = {
   init() {
     const modeLocalEl = document.getElementById(UIController._DOM_IDS.modeLocalButton);
     const modeAiEl = document.getElementById(UIController._DOM_IDS.modeAiButton);
+    const restartEl = document.getElementById(UIController._DOM_IDS.restartButton);
 
     if (modeLocalEl) {
       modeLocalEl.addEventListener("click", () =>
@@ -1081,6 +1162,10 @@ const UIController = {
 
     if (modeAiEl) {
       modeAiEl.addEventListener("click", () => UIController._onModeButtonClick("vs-ai"));
+    }
+
+    if (restartEl) {
+      restartEl.addEventListener("click", () => UIController._onRestartButtonClick());
     }
   },
 };
