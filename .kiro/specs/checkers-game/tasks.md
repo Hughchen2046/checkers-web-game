@@ -31,7 +31,7 @@
   - 觀察結果:對存在強制吃子的棋局,`getLegalMoves` 不回傳任何一般移動;連續吃子情境下 `applyMove` 回傳的新狀態 `forcedContinuation` 指向正確棋子且 `currentPlayer` 未切換
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5_
 
-- [ ] 2.3 國王升變
+- [x] 2.3 國王升變
   - `applyMove` 中,當一般棋子移動或吃子後落點為對方底線時,將該棋子標記為 `isKing: true`
   - `getLegalMoves` 對國王棋子提供任一斜向(前進與後退)之移動與吃子走法
   - 連續吃子過程中途升變時,升變當步完成後立即清空 `forcedContinuation`,結束該棋子當回合的移動(不得以國王身份繼續同回合連續吃子)

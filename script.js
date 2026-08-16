@@ -96,8 +96,7 @@ const GameState = {
 /**
  * RulesEngine
  * 提供純函式驗證與套用西洋跳棋規則,不依賴 DOM。
- * (isGameOver / getWinner 將於後續任務實作;國王規則將於任務 2.3 擴充
- * getLegalMoves / applyMove)
+ * (isGameOver / getWinner 將於後續任務實作)
  *
  * 型別對應(design.md「RulesEngine」元件之 Move / RulesEngineService):
  *   interface Move {
@@ -110,8 +109,9 @@ const GameState = {
  *     applyMove(state: GameState, move: Move): GameState;
  *   }
  *
- * 本任務(2.1+2.2)範圍:僅處理一般棋子(非國王)沿己方前進方向的單步斜向
- * 移動,以及吃子/強制吃子/連續跳吃(國王雙向移動與吃子屬於任務 2.3 範圍)。
+ * 涵蓋範圍(任務 2.1+2.2+2.3):一般棋子(非國王)沿己方前進方向的單步斜向
+ * 移動、吃子/強制吃子/連續跳吃,以及國王棋子任一斜向(前進與後退)之單步
+ * 移動與吃子、抵達對方底線時的升變(含連續吃子中途升變立即結束回合)。
  * 前進方向沿用 GameState 之慣例(black 起始於 row 0-2,red 起始於
  * row 5-7,red 先手):red 前進方向為 row 遞減,black 前進方向為 row 遞增。
  */
@@ -125,15 +125,33 @@ const RulesEngine = {
   },
 
   /**
+   * 各玩家的「對方底線」列(升變列)。red 前進方向為 row 遞減,終點為 row 0;
+   * black 前進方向為 row 遞增,終點為 row 7。
+   */
+  _PROMOTION_ROW: {
+    red: 0,
+    black: 7,
+  },
+
+  /**
+   * 四個斜向方向之 (rowDelta, colDelta) 組合,供國王棋子(任一斜向)使用。
+   */
+  _ALL_DIRECTIONS: [
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
+    [1, 1],
+  ],
+
+  /**
    * 回傳指定玩家目前所有合法走法。
    * 規則優先順序(依 design.md Invariants 與 Requirement 3.1/3.5):
    *   1. 若 `state.forcedContinuation` 已鎖定某顆棋子(連續吃子中),僅回傳該棋子
    *      的吃子走法,忽略其他所有棋子(含其他也能吃子的棋子)。
    *   2. 否則,若該玩家任一棋子存在合法吃子走法,僅回傳所有吃子走法,排除任何
    *      非吃子的一般移動(強制吃子)。
-   *   3. 否則(無任何吃子走法),回退為一般棋子沿前進方向的單步斜向移動
-   *      (任務 2.1 行為)。
-   * (不含國王雙向移動/吃子——任務 2.3 擴充範圍)
+   *   3. 否則(無任何吃子走法),回退為一般棋子沿前進方向的單步斜向移動。
+   * 國王棋子(isKing: true)之一般移動與吃子涵蓋前進與後退共四個斜向。
    * @param {object} state GameState
    * @param {"red"|"black"} player
    * @returns {{from: {row:number,col:number}, to: {row:number,col:number}, captures: {row:number,col:number}[]}[]}
@@ -170,12 +188,19 @@ const RulesEngine = {
       for (let col = 0; col < 8; col++) {
         const piece = board[row][col];
         if (!piece || piece.player !== player) continue;
-        // 本任務(2.2)範圍內仍僅處理一般棋子;國王移動於任務 2.3 擴充。
-        if (piece.isKing) continue;
 
-        const targetRow = row + rowDelta;
-        for (const colDelta of [-1, 1]) {
-          const targetCol = col + colDelta;
+        // 一般棋子僅沿己方前進方向(單一 rowDelta)移動;國王(任一斜向)則檢查
+        // 前進與後退共四個方向(Requirement 4.3),僅延伸方向,不延伸步數(單步)。
+        const directions = piece.isKing
+          ? RulesEngine._ALL_DIRECTIONS
+          : [
+              [rowDelta, -1],
+              [rowDelta, 1],
+            ];
+
+        for (const [dRow, dCol] of directions) {
+          const targetRow = row + dRow;
+          const targetCol = col + dCol;
           if (!RulesEngine._isOnBoard(targetRow, targetCol)) continue;
           if (board[targetRow][targetCol] !== null) continue;
 
@@ -204,8 +229,6 @@ const RulesEngine = {
       for (let col = 0; col < 8; col++) {
         const piece = board[row][col];
         if (!piece || piece.player !== player) continue;
-        // 本任務(2.2)範圍內仍僅處理一般棋子;國王吃子於任務 2.3 擴充。
-        if (piece.isKing) continue;
 
         moves.push(...RulesEngine._getCaptureMovesForPiece(board, row, col, piece));
       }
@@ -227,14 +250,20 @@ const RulesEngine = {
     const moves = [];
     const rowDelta = RulesEngine._FORWARD_ROW_DELTA[piece.player];
 
-    // 本任務(2.2)範圍內僅處理一般棋子的前進方向吃子;國王(任一斜向)
-    // 吃子邏輯將於任務 2.3 擴充,結構上可於此函式新增額外方向清單。
-    const targetRow = row + rowDelta;
-    const jumpRow = row + rowDelta * 2;
+    // 一般棋子僅沿己方前進方向吃子;國王(任一斜向)則檢查前進與後退共四個
+    // 方向的吃子走法(Requirement 4.3)。
+    const directions = piece.isKing
+      ? RulesEngine._ALL_DIRECTIONS
+      : [
+          [rowDelta, -1],
+          [rowDelta, 1],
+        ];
 
-    for (const colDelta of [-1, 1]) {
-      const targetCol = col + colDelta;
-      const jumpCol = col + colDelta * 2;
+    for (const [dRow, dCol] of directions) {
+      const targetRow = row + dRow;
+      const targetCol = col + dCol;
+      const jumpRow = row + dRow * 2;
+      const jumpCol = col + dCol * 2;
 
       if (!RulesEngine._isOnBoard(jumpRow, jumpCol)) continue;
       if (!RulesEngine._isOnBoard(targetRow, targetCol)) continue;
@@ -273,7 +302,10 @@ const RulesEngine = {
    *   設定 `forcedContinuation` 鎖定該棋子並保留 `currentPlayer`(不切換回合)。
    * - 否則清空 `forcedContinuation` 並切換 `currentPlayer`。
    *
-   * 本任務(2.2)範圍:不處理升變(任務 2.3)。
+   * 升變規則(Requirement 4.1, 4.4):
+   * - 若一般棋子(移動前非國王)之落點(move.to)為對方底線,立即升變為國王。
+   * - 若升變發生於本次吃子當步,跳過連續吃子檢查,直接清空 `forcedContinuation`
+   *   並切換 `currentPlayer`,即使升變後的國王理論上仍有其他方向的合法吃子。
    * @param {object} state GameState
    * @param {{from: {row:number,col:number}, to: {row:number,col:number}, captures: {row:number,col:number}[]}} move
    * @returns {object} 新的 GameState
@@ -282,6 +314,7 @@ const RulesEngine = {
     const newBoard = state.board.map((row) => row.slice());
 
     const piece = newBoard[move.from.row][move.from.col];
+    const wasKingBeforeMove = piece.isKing;
     newBoard[move.from.row][move.from.col] = null;
     newBoard[move.to.row][move.to.col] = { ...piece };
 
@@ -290,10 +323,26 @@ const RulesEngine = {
       newBoard[captured.row][captured.col] = null;
     }
 
+    // 升變判定(Requirement 4.1):一般棋子(移動前非國王)之落點若為對方底線,
+    // 立即標記為國王。已為國王的棋子落於底線維持 isKing: true(不變,非 toggle)。
+    const promotedThisMove =
+      !wasKingBeforeMove &&
+      move.to.row === RulesEngine._PROMOTION_ROW[piece.player];
+    if (promotedThisMove) {
+      newBoard[move.to.row][move.to.col] = {
+        ...newBoard[move.to.row][move.to.col],
+        isKing: true,
+      };
+    }
+
     let forcedContinuation = null;
     let nextPlayer = state.currentPlayer === "red" ? "black" : "red";
 
-    if (captures.length > 0) {
+    // Requirement 4.4:一般棋子在連續吃子過程中途升變時,升變當步完成後立即
+    // 結束該棋子當回合的移動——略過連續吃子檢查,不得以國王身份繼續同回合
+    // 連續吃子。僅當本步「未」造成升變時(含移動前已是國王的一般連續吃子情境),
+    // 才依原邏輯檢查是否仍有合法連續吃子。
+    if (captures.length > 0 && !promotedThisMove) {
       const furtherCaptures = RulesEngine._getCaptureMovesForPiece(
         newBoard,
         move.to.row,
