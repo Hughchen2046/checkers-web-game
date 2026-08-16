@@ -11,6 +11,7 @@
   --piece-black: #2c2c2c;
   --piece-border: #f5f5f5;
   --selected-highlight: #f1c40f;
+  --legal-target-highlight: #3498db;
 }
 
 * {
@@ -169,6 +170,25 @@ h1 {
 .square.selected {
   outline: 3px solid var(--selected-highlight);
   outline-offset: -3px;
+}
+
+/* 合法移動目標提示(Requirement 10.1, 10.2;任務 8.1):刻意不重用
+   `.selected` 的「實線外框」視覺語言(即使換色仍容易被誤認為另一種選取
+   狀態),改以格子中央的小型半透明圓點標示——玩家熟悉的「可移動處」慣用
+   視覺(常見於棋類/桌遊 App),與 `.selected` 的外框高亮在形狀與位置上皆
+   明確不同,兩者可同時出現於畫面上而不互相混淆。 */
+.square.legal-target::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background-color: var(--legal-target-highlight);
+  opacity: 0.75;
+  pointer-events: none;
 }
 
 .piece {

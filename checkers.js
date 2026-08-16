@@ -687,13 +687,14 @@ const UIController = {
    * (見 tests/uiControllerRender.test.js)。
    * @param {object} state GameState
    * @returns {{
-   *   squares: {row:number, col:number, isDark:boolean, isSelected:boolean, piece:({player:"red"|"black", isKing:boolean}|null)}[],
+   *   squares: {row:number, col:number, isDark:boolean, isSelected:boolean, isLegalTarget:boolean, piece:({player:"red"|"black", isKing:boolean}|null)}[],
    *   turnText: string,
    *   currentPlayer: "red"|"black"
    * }}
    */
   buildRenderModel(state) {
     const squares = [];
+    const legalTargetKeys = UIController._legalTargetKeySet(state);
 
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
@@ -709,6 +710,7 @@ const UIController = {
           col,
           isDark: UIController._isDarkSquare(row, col),
           isSelected,
+          isLegalTarget: legalTargetKeys.has(`${row},${col}`),
           piece: piece ? { player: piece.player, isKing: piece.isKing } : null,
         });
       }
@@ -720,6 +722,34 @@ const UIController = {
       currentPlayer: state.currentPlayer,
       resultText: UIController._resultText(state.status),
     };
+  },
+
+  /**
+   * 計算目前合法移動目標格的座標集合(Requirement 10.1, 10.4;任務 8.1)。
+   * 若 `state.selected` 非 `null`,呼叫既有 `RulesEngine.getLegalMoves(state,
+   * state.currentPlayer)`(不新增任何 RulesEngine 邏輯,亦不重複/偏離其強制
+   * 吃子判斷——與 `handleSquareClick` 判斷合法移動時使用的資料來源完全相同,
+   * 見 design.md RulesEngine Implementation Notes),過濾出 `from` 等於
+   * `state.selected` 的走法,取其 `to` 座標;`state.selected` 為 `null` 時
+   * 回傳空集合(Requirement 10.4)。
+   * 以 `"row,col"` 字串作為 Set 鍵值,供 `buildRenderModel` 逐格查詢。
+   * @param {object} state GameState
+   * @returns {Set<string>}
+   */
+  _legalTargetKeySet(state) {
+    const keys = new Set();
+    if (!state.selected) return keys;
+
+    const legalMoves = RulesEngine.getLegalMoves(state, state.currentPlayer);
+    const movesFromSelected = legalMoves.filter(
+      (m) => m.from.row === state.selected.row && m.from.col === state.selected.col
+    );
+
+    for (const move of movesFromSelected) {
+      keys.add(`${move.to.row},${move.to.col}`);
+    }
+
+    return keys;
   },
 
   /**
@@ -829,6 +859,10 @@ const UIController = {
 
       if (sq.isSelected) {
         squareEl.classList.add("selected");
+      }
+
+      if (sq.isLegalTarget) {
+        squareEl.classList.add("legal-target");
       }
 
       if (sq.piece) {

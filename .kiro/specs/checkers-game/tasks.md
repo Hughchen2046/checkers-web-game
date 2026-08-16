@@ -139,8 +139,8 @@
   - _Requirements: 9.3_
   - _Depends: 7.2_
 
-- [ ] 8. 合法移動目標提示
-- [ ] 8.1 UIController 合法移動目標提示渲染
+- [x] 8. 合法移動目標提示
+- [x] 8.1 UIController 合法移動目標提示渲染
   - `buildRenderModel(state)` 新增計算:若 `state.selected` 非 `null`,取得 `RulesEngine.getLegalMoves(state, state.currentPlayer)` 中 `from` 等於 `state.selected` 的走法之 `to` 座標集合,作為合法移動目標回傳;`state.selected` 為 `null` 時回傳空集合
   - `render(state)` 依上述資料,為對應格子加上新的 CSS class(如 `legal-target`);`style.css` 新增其樣式,與 `.selected`(已選取棋子)明確視覺區分
   - 觀察結果:選取己方棋子後,所有合法移動目標格出現外框標示且與選取棋子本身的高亮視覺不同;完成移動或取消選取後外框標示消失
