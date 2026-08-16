@@ -742,10 +742,31 @@ const UIController = {
 
   /**
    * 對應 index.html 中的容器/顯示元素 id。
+   * `modeSelect`/`board-container` 對應之區塊(#status-panel、
+   * #board-container)於模式選擇前隱藏、選定模式後顯示(任務 5.1);
+   * #mode-select 則於選定模式後隱藏,回到 index.html 之初始標記狀態。
    */
   _DOM_IDS: {
     board: "board",
     turnIndicator: "turn-indicator",
+    modeSelect: "mode-select",
+    statusPanel: "status-panel",
+    boardContainer: "board-container",
+    modeLocalButton: "mode-local",
+    modeAiButton: "mode-ai",
+  },
+
+  /**
+   * 純函式:依指定模式建立一個全新的初始 GameState(Requirement 6.1, 6.2,
+   * 6.3)。不觸碰 DOM——僅委派給 `GameState.createInitialState`,供
+   * `_onModeButtonClick`(DOM 薄層)與測試共用,確保「選擇模式後開始新
+   * 對局」與「點擊重新開局後以同一模式重新開局」(任務 5.2)皆可重用同一
+   * 邏輯入口。
+   * @param {"local-two-player"|"vs-ai"} mode
+   * @returns {object} 全新的 GameState
+   */
+  startNewGame(mode) {
+    return GameState.createInitialState(mode);
   },
 
   /**
@@ -850,6 +871,22 @@ const UIController = {
     const { row, col } = position;
     const clickedPiece = state.board[row][col];
     const legalMoves = RulesEngine.getLegalMoves(state, state.currentPlayer);
+
+    if (
+      clickedPiece &&
+      state.mode === "vs-ai" &&
+      clickedPiece.player === UIController._AI_PLAYER
+    ) {
+      // Requirement 6.3:「對電腦 AI」模式下玩家固定操作 _HUMAN_PLAYER 一方,
+      // 電腦操作方(_AI_PLAYER)之棋子永遠不得由玩家點擊選取/移動——即使
+      // `state.currentPlayer` 因某種非經由正常對局流程建構的狀態而等於
+      // `_AI_PLAYER`(正常流程下 `maybeRunAiTurn`/`_maybeTriggerAiTurn` 已於
+      // 同一個同步呼叫堆疊內鎖定 `_aiThinking` 並完成電腦整個回合,玩家點擊
+      // 事件不可能在此期間插入;此防護作為架構上的雙重保障,防止未來變更
+      // 破壞此隱含順序假設)。此檢查獨立於下方「點擊己方棋子」分支之前,
+      // 確保無論 `clickedPiece.player === state.currentPlayer` 是否成立皆生效。
+      return state;
+    }
 
     if (clickedPiece && clickedPiece.player === state.currentPlayer) {
       const movesForClickedPiece = legalMoves.filter(
@@ -1002,13 +1039,49 @@ const UIController = {
   },
 
   /**
-   * 進入點:於 `DOMContentLoaded` 後建立初始 GameState 並渲染。
-   * 模式選擇 UI(任務 5.1)之前,先以 "local-two-player" 作為預設模式,
-   * 確保頁面載入後即顯示可視的初始棋盤(Requirement 1.1, 1.2, 1.4)。
+   * DOM 事件監聽層(薄層,任務 5.1):玩家點擊「本機雙人」或「對電腦 AI」
+   * 按鈕時,以 `startNewGame(mode)` 建立新對局狀態,切換顯示區塊(隱藏
+   * #mode-select、顯示 #status-panel 與 #board-container),並呼叫
+   * `render` 顯示初始棋盤。
+   * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
+   * (詳見狀態報告 CONCERNS)。
+   * @param {"local-two-player"|"vs-ai"} mode
+   */
+  _onModeButtonClick(mode) {
+    const state = UIController.startNewGame(mode);
+
+    const modeSelectEl = document.getElementById(UIController._DOM_IDS.modeSelect);
+    const statusPanelEl = document.getElementById(UIController._DOM_IDS.statusPanel);
+    const boardContainerEl = document.getElementById(UIController._DOM_IDS.boardContainer);
+
+    if (modeSelectEl) modeSelectEl.classList.add("hidden");
+    if (statusPanelEl) statusPanelEl.classList.remove("hidden");
+    if (boardContainerEl) boardContainerEl.classList.remove("hidden");
+
+    UIController.render(state);
+  },
+
+  /**
+   * 進入點:於 `DOMContentLoaded` 後綁定模式選擇按鈕的點擊事件
+   * (Requirement 6.1)。與任務 3.1 的暫時性行為不同,不再於頁面載入時
+   * 直接以硬編碼模式建立並渲染對局——改為先顯示 #mode-select 模式選擇
+   * 畫面(#status-panel、#board-container 於選定模式前維持隱藏,詳見
+   * index.html/style.css 的 `.hidden` 初始標記),等玩家點擊「本機雙人」
+   * 或「對電腦 AI」按鈕後,才由 `_onModeButtonClick` 建立對局並顯示棋盤。
    */
   init() {
-    const state = GameState.createInitialState("local-two-player");
-    UIController.render(state);
+    const modeLocalEl = document.getElementById(UIController._DOM_IDS.modeLocalButton);
+    const modeAiEl = document.getElementById(UIController._DOM_IDS.modeAiButton);
+
+    if (modeLocalEl) {
+      modeLocalEl.addEventListener("click", () =>
+        UIController._onModeButtonClick("local-two-player")
+      );
+    }
+
+    if (modeAiEl) {
+      modeAiEl.addEventListener("click", () => UIController._onModeButtonClick("vs-ai"));
+    }
   },
 };
 
