@@ -52,7 +52,7 @@
   - 觀察結果:載入頁面後棋盤與 24 顆初始棋子正確顯示於畫面上,點擊己方棋子後該棋子出現選取高亮
   - _Requirements: 1.1, 1.2, 1.4, 4.2, 8.1_
 
-- [ ] 3.2 玩家點擊操作串接 RulesEngine
+- [x] 3.2 玩家點擊操作串接 RulesEngine
   - 點擊己方棋子時呼叫 `RulesEngine.getLegalMoves` 決定可選取狀態;點擊合法目標格時呼叫 `RulesEngine.applyMove` 更新 `GameState` 並重新渲染
   - 點擊對方棋子、非棋盤區域或不合法目標格時不改變 `GameState` 與目前選取狀態
   - 尚未輪到玩家回合時,忽略該玩家的棋子點擊
@@ -108,3 +108,4 @@
 
 ## Implementation Notes
 - 測試套件使用 Node 內建 `node:test`,無 `package.json`。於本專案 Node v24.8.0 / Windows 環境下,`node --test tests/`(帶目錄路徑)會拋出 `MODULE_NOT_FOUND`;請一律使用不帶路徑的 `node --test`(預設探索 `tests/` 底下 `*.test.js`)作為標準驗證指令。
+- 任務 3.2 第一輪審查發現真實 bug:`handleSquareClick` 套用移動後未更新 `selected`,導致選取狀態停留在已離開的原格,且破壞連續跳吃的自然點擊流程(需重選才能繼續)。修正方式:套用移動後,若新狀態有 `forcedContinuation` 則將 `selected` 設為該位置,否則設為 `null`。後續若有類似「套用完 RulesEngine 回傳值後,UI 端衍生欄位未同步更新」的模式,應優先檢查。

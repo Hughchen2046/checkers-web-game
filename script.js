@@ -509,8 +509,7 @@ const UIController = {
   },
 
   /**
-   * 目前渲染所依據的 GameState(供點擊選取的視覺驗證用途暫存)。
-   * 任務 3.2 將以 RulesEngine 驗證後的狀態取代此處的簡易選取邏輯。
+   * 目前渲染所依據的 GameState(供點擊事件處理器讀取/更新目前對局狀態)。
    */
   _state: null,
 
@@ -570,9 +569,100 @@ const UIController = {
   },
 
   /**
-   * 任務 3.1 範圍的簡易點擊選取:僅用於視覺驗證「點擊己方棋子後出現選取
-   * 高亮」(觀察結果要求),尚未呼叫 RulesEngine 驗證合法性、尚未區分
-   * 是否輪到該玩家 — 這些行為串接屬於任務 3.2 範圍。
+   * 判斷座標是否為棋盤範圍內的合法位置(0-7)。用於點擊處理時排除非棋盤
+   * 區域或格式不正確的座標(Requirement 2.2)。此為 UIController 自有的
+   * 邊界檢查,不借用 RulesEngine 的內部(`_`前綴)實作,以維持任務邊界。
+   * @param {number} row
+   * @param {number} col
+   * @returns {boolean}
+   */
+  _isValidPosition(row, col) {
+    return (
+      Number.isInteger(row) &&
+      Number.isInteger(col) &&
+      row >= 0 &&
+      row <= 7 &&
+      col >= 0 &&
+      col <= 7
+    );
+  },
+
+  /**
+   * 純函式:依目前 GameState 與玩家點擊的座標,串接 RulesEngine 判斷應如何
+   * 更新狀態,不觸碰 DOM(任務 3.2)。
+   *
+   * 規則(依 design.md UIController 職責與 Requirement 2.1-2.5, 3.1-3.5, 8.2):
+   *   1. 點擊的座標非棋盤範圍內的合法位置 -> 不改變狀態,回傳原 `state`。
+   *   2. 點擊的格子含有屬於 `state.currentPlayer` 的棋子 -> 以
+   *      `RulesEngine.getLegalMoves(state, state.currentPlayer)` 過濾出該棋子
+   *      (`from` 等於點擊座標)的合法走法;若至少一個,選取該棋子
+   *      (`selected` 設為該座標);若該棋子目前無任何合法走法(例如強制吃子
+   *      鎖定其他棋子),則不選取,狀態不變。
+   *   3. 點擊的格子屬於對方棋子,或為空格,且目前有 `state.selected`
+   *      -> 檢查 `{from: state.selected, to: 點擊座標}` 是否存在於同一份
+   *      `getLegalMoves` 結果(過濾 `from` 等於 `state.selected`)之中;
+   *      若是,呼叫 `RulesEngine.applyMove` 套用該走法並回傳新狀態;
+   *      若否,狀態不變。
+   *   4. 其餘情況(對方棋子或空格,且尚未選取任何棋子)-> 狀態不變。
+   * 未改變狀態時一律回傳傳入的同一個 `state` 物件參照,方便呼叫端判斷是否
+   * 需要重新渲染。
+   * @param {object} state GameState
+   * @param {{row:number, col:number}|null} position 玩家點擊的棋盤座標
+   * @returns {object} 新的 GameState,或未改變時回傳原 `state`
+   */
+  handleSquareClick(state, position) {
+    if (!position || !UIController._isValidPosition(position.row, position.col)) {
+      return state;
+    }
+
+    const { row, col } = position;
+    const clickedPiece = state.board[row][col];
+    const legalMoves = RulesEngine.getLegalMoves(state, state.currentPlayer);
+
+    if (clickedPiece && clickedPiece.player === state.currentPlayer) {
+      const movesForClickedPiece = legalMoves.filter(
+        (m) => m.from.row === row && m.from.col === col
+      );
+
+      if (movesForClickedPiece.length === 0) {
+        return state;
+      }
+
+      return { ...state, selected: { row, col } };
+    }
+
+    if (state.selected) {
+      const movesFromSelected = legalMoves.filter(
+        (m) => m.from.row === state.selected.row && m.from.col === state.selected.col
+      );
+      const matchingMove = movesFromSelected.find(
+        (m) => m.to.row === row && m.to.col === col
+      );
+
+      if (matchingMove) {
+        const movedState = RulesEngine.applyMove(state, matchingMove);
+        // RulesEngine.applyMove 不負責維護 `selected`(職責邊界屬 UIController)。
+        // 若移動後仍有 forcedContinuation(連續吃子鎖定中),selected 必須指向
+        // 該棋子的新位置,讓玩家可直接點擊下一個吃子目標,不需重新點擊該棋子
+        // (Requirement 3.3 自然連續吃子流程);否則(回合已結束)selected 應
+        // 清空,避免殘留指向舊(可能已空)格子(Requirement 8.2)。
+        return {
+          ...movedState,
+          selected: movedState.forcedContinuation
+            ? { ...movedState.forcedContinuation }
+            : null,
+        };
+      }
+    }
+
+    return state;
+  },
+
+  /**
+   * DOM 事件監聽層(薄層):取得目前狀態,呼叫純函式 `handleSquareClick`
+   * 計算應有的新狀態,若狀態確實改變則重新渲染(任務 3.2)。
+   * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
+   * (詳見狀態報告 CONCERNS)。
    * @param {number} row
    * @param {number} col
    */
@@ -580,14 +670,10 @@ const UIController = {
     const state = UIController._state;
     if (!state) return;
 
-    const piece = state.board[row][col];
-    if (!piece) return;
-
-    const alreadySelected =
-      state.selected && state.selected.row === row && state.selected.col === col;
-
-    state.selected = alreadySelected ? null : { row, col };
-    UIController.render(state);
+    const newState = UIController.handleSquareClick(state, { row, col });
+    if (newState !== state) {
+      UIController.render(newState);
+    }
   },
 
   /**
