@@ -669,16 +669,19 @@ const ChineseCheckersUIController = {
    */
   buildRenderModel(state) {
     const cells = [];
+    const effectiveSelected = ChineseCheckersUIController._effectiveSelected(state);
+    const legalTargetKeys = ChineseCheckersUIController._legalTargetKeySet(state);
 
     for (const [key, cell] of state.cells.entries()) {
       const coord = ChineseCheckersRulesEngine._parseCellKey(key);
       const pixel = ChineseCheckersUIController.cubeToPixel(coord);
       const isSelected = Boolean(
-        state.selected &&
-          state.selected.x === coord.x &&
-          state.selected.y === coord.y &&
-          state.selected.z === coord.z
+        effectiveSelected &&
+          effectiveSelected.x === coord.x &&
+          effectiveSelected.y === coord.y &&
+          effectiveSelected.z === coord.z
       );
+      const isLegalTarget = legalTargetKeys.has(key);
 
       let piece = null;
       if (cell !== null) {
@@ -686,18 +689,83 @@ const ChineseCheckersUIController = {
         piece = { playerIndex: cell.playerIndex, color: player ? player.color : null };
       }
 
-      cells.push({ coord, key, pixel, piece, isSelected });
+      cells.push({ coord, key, pixel, piece, isSelected, isLegalTarget });
     }
 
     const currentPlayer = state.players[state.currentPlayerIndex];
     const currentPlayerColor = currentPlayer ? currentPlayer.color : null;
+    const isGameOver = state.status !== "in-progress";
+    const canEndTurn = Boolean(
+      state.continuingPiece !== null &&
+        currentPlayer &&
+        !currentPlayer.isAI &&
+        !isGameOver
+    );
 
     return {
       cells,
       turnText: ChineseCheckersUIController._turnText(currentPlayerColor),
       currentPlayerColor,
       resultText: ChineseCheckersUIController._resultText(state.status, state.players),
+      canEndTurn,
+      isGameOver,
     };
+  },
+
+  /**
+   * 計算目前「有效選取」座標(任務 5.3):`RulesEngine.applyMove` 執行跳吃
+   * 後會清空 `state.selected`(見其實作),改以 `state.continuingPiece`
+   * 標示連續跳吃中鎖定的棋子——對渲染與點擊判斷而言,`continuingPiece`
+   * 非 `null` 時應等同於「目前選取的棋子」。此為 `buildRenderModel`(高亮/
+   * 合法目標)與 `handleCellClick`(判斷可點擊目標)共用的唯一來源,避免
+   * 兩處各自實作不一致的判斷。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {{x:number,y:number,z:number}|null}
+   */
+  _effectiveSelected(state) {
+    return state.continuingPiece !== null ? state.continuingPiece : state.selected;
+  },
+
+  /**
+   * 計算目前有效選取棋子的所有合法移動目標格鍵值集合(Requirement 6.1-6.4;
+   * 任務 5.3,比照 `checkers.js` `_legalTargetKeySet` 之既有模式,唯讀取
+   * 本功能自己的 `RulesEngine.getLegalMoves`,不重新實作規則判斷)。
+   * `state.continuingPiece` 非 `null` 時,`RulesEngine.getLegalMoves` 已
+   * 僅回傳該棋子的跳吃走法(見其實作),此處的 `from` 過濾在該情境下為
+   * 保護性冗餘,不影響結果。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {Set<string>}
+   */
+  _legalTargetKeySet(state) {
+    const keys = new Set();
+    const effectiveSelected = ChineseCheckersUIController._effectiveSelected(state);
+    if (!effectiveSelected) return keys;
+
+    const currentPlayer = state.players[state.currentPlayerIndex];
+    if (!currentPlayer) return keys;
+
+    const legalMoves = ChineseCheckersRulesEngine.getLegalMoves(state, currentPlayer.index);
+    const movesFromSelected = legalMoves.filter((m) =>
+      ChineseCheckersUIController._coordsEqual(m.from, effectiveSelected)
+    );
+
+    for (const move of movesFromSelected) {
+      keys.add(ChineseCheckersGameState.cellKey(move.to));
+    }
+
+    return keys;
+  },
+
+  /**
+   * 比較兩個立方座標是否相同(任一為 `null`/`undefined` 時視為不相等)。
+   * 供 `handleCellClick`/`_legalTargetKeySet`/`buildRenderModel` 共用,避免
+   * 各自重複撰寫逐欄位比較邏輯。
+   * @param {{x:number,y:number,z:number}|null} a
+   * @param {{x:number,y:number,z:number}|null} b
+   * @returns {boolean}
+   */
+  _coordsEqual(a, b) {
+    return Boolean(a && b && a.x === b.x && a.y === b.y && a.z === b.z);
   },
 
   /**
@@ -747,9 +815,196 @@ const ChineseCheckersUIController = {
   },
 
   /**
-   * 目前渲染所依據的 GameState(供未來任務 5.3+ 的點擊事件處理器讀取)。
+   * 目前渲染所依據的 GameState(供任務 5.3+ 的點擊事件處理器讀取)。
    */
   _state: null,
+
+  /**
+   * 目前重新開局(退出)回呼(design.md「重新開局時呼叫 `options.onExit`」;
+   * 任務 5.5)。由 `setExitHandler` 設置;`ChineseCheckersApp.start`(任務
+   * 6.1)之職責是在啟動時提供真正的 `onExit`。此任務範圍內預設為 `null`,
+   * `_onRestartClick` 於未設置時安全地 no-op,不丟出例外。
+   */
+  _onExit: null,
+
+  /**
+   * 設置重新開局時應呼叫的退出回呼(Requirement 2.4;任務 5.5)。非函式
+   * (含 `undefined`/`null`)時視為清空,回復預設安全 no-op 行為。
+   * @param {Function|null|undefined} onExit
+   */
+  setExitHandler(onExit) {
+    ChineseCheckersUIController._onExit = typeof onExit === "function" ? onExit : null;
+  },
+
+  /**
+   * 互動鎖定旗標(比照 `checkers.js` 之 `_aiThinking` 慣例;任務 5.4):
+   * 電腦連續回合計算期間為 `true`,`_onCellClick`/`_onEndTurnClick` 應忽略
+   * 此期間的所有點擊(Requirement 8.3:電腦計算走法期間玩家操作棋盤無
+   * 效果)。
+   */
+  _aiThinking: false,
+
+  /**
+   * 套用一筆走法並在套用後檢查對局是否結束(Requirement 7.1;任務 5.5)。
+   * `RulesEngine.applyMove` 本身不修改 `status`(規則引擎不負責「反映至
+   * status」,此為 `UIController` 職責,design.md「ChineseCheckersGameState」
+   * 之 `status` 型別與 `RulesEngine.applyMove` 文件皆未提及其會設置
+   * `status`)。若套用後任一方已全數抵達目標星角,設定
+   * `status: {winner: <players 陣列索引>}`;否則維持套用後的狀態不變
+   * (含正確的 `continuingPiece`/`selected`/`currentPlayerIndex`)。
+   * 供 `handleCellClick`(真人走法)與 `runAiTurns`(電腦走法)共用,確保
+   * 兩種行動來源皆一致地反映對局結束(比照 `checkers.js`
+   * `_applyMoveAndUpdateStatus` 之既有模式)。
+   * @param {object} state ChineseCheckersGameState(呼叫前 `state.status`
+   *   恆為 `"in-progress"`)
+   * @param {{from:object,to:object,isJump:boolean}} move
+   * @returns {object} 新的 ChineseCheckersGameState
+   */
+  _applyMoveAndUpdateStatus(state, move) {
+    const movedState = ChineseCheckersRulesEngine.applyMove(state, move);
+    if (ChineseCheckersRulesEngine.isGameOver(movedState)) {
+      return { ...movedState, status: { winner: ChineseCheckersRulesEngine.getWinner(movedState) } };
+    }
+    return movedState;
+  },
+
+  /**
+   * 純函式:依目前 GameState 與玩家點擊的座標,串接 RulesEngine 判斷應如何
+   * 更新狀態,不觸碰 DOM(任務 5.3,比照 `checkers.js` `handleSquareClick`
+   * 之既有拆分模式:純資料轉換與薄 DOM 寫入層分離)。
+   *
+   * 規則(依 design.md UIController 職責與 Requirement 4.1-4.5, 5.3-5.5,
+   * 6.1-6.4, 9.2):
+   *   1. `position` 不是棋盤內的合法座標(`state.cells` 無該鍵)-> 不改變
+   *      狀態,回傳原 `state`。
+   *   2. 對局已分出勝負(`state.status !== "in-progress"`)-> 不改變狀態
+   *      (Requirement 7.2)。
+   *   3. 尚未輪到真人玩家(目前席位為 AI)-> 不改變狀態(架構上的雙重保障,
+   *      比照 `checkers.js` 對 AI 操作方棋子之防護;正常流程下
+   *      `_aiThinking` 鎖定已於 DOM 薄層阻擋此情境)。
+   *   4. 若有「有效選取」棋子(`_effectiveSelected`,涵蓋 `continuingPiece`
+   *      連續跳吃鎖定的情況)且點擊座標為該棋子的合法移動目標之一(以
+   *      `RulesEngine.getLegalMoves` 過濾 `from` 等於有效選取座標判斷)->
+   *      呼叫 `_applyMoveAndUpdateStatus` 套用走法並回傳新狀態。
+   *   5. 若 `state.continuingPiece` 非 `null`(連續跳吃中)且上一步未命中
+   *      合法目標 -> 不改變狀態(僅該棋子的跳吃目標格可點擊,不可另選其他
+   *      棋子;Requirement 5.3 之限制)。
+   *   6. 點擊的格子含有屬於目前玩家的棋子,且該棋子至少有一個合法走法
+   *      -> 選取該棋子(`selected` 設為點擊座標)。
+   *   7. 其餘情況(對方棋子、空格且無有效選取、或己方棋子但無合法走法)
+   *      -> 不改變狀態。
+   * 未改變狀態時一律回傳傳入的同一個 `state` 物件參照,方便呼叫端判斷是否
+   * 需要重新渲染。
+   * @param {object} state ChineseCheckersGameState
+   * @param {{x:number,y:number,z:number}|null} position 玩家點擊的立方座標
+   * @returns {object} 新的 ChineseCheckersGameState,或未改變時回傳原 `state`
+   */
+  handleCellClick(state, position) {
+    if (!position) return state;
+    const key = ChineseCheckersGameState.cellKey(position);
+    if (!state.cells.has(key)) return state;
+
+    if (state.status !== "in-progress") return state;
+
+    const currentPlayer = state.players[state.currentPlayerIndex];
+    if (!currentPlayer || currentPlayer.isAI) return state;
+
+    const effectiveSelected = ChineseCheckersUIController._effectiveSelected(state);
+    const legalMoves = ChineseCheckersRulesEngine.getLegalMoves(state, currentPlayer.index);
+
+    if (effectiveSelected) {
+      const movesFromSelected = legalMoves.filter((m) =>
+        ChineseCheckersUIController._coordsEqual(m.from, effectiveSelected)
+      );
+      const matchingMove = movesFromSelected.find((m) =>
+        ChineseCheckersUIController._coordsEqual(m.to, position)
+      );
+
+      if (matchingMove) {
+        return ChineseCheckersUIController._applyMoveAndUpdateStatus(state, matchingMove);
+      }
+    }
+
+    if (state.continuingPiece !== null) {
+      // 連續跳吃中,僅 continuingPiece 的跳吃目標格可點擊(上方已檢查並
+      // 未命中),不可另選其他棋子。
+      return state;
+    }
+
+    const clickedCell = state.cells.get(key);
+    if (clickedCell && clickedCell.playerIndex === currentPlayer.index) {
+      const movesForClicked = legalMoves.filter((m) =>
+        ChineseCheckersUIController._coordsEqual(m.from, position)
+      );
+      if (movesForClicked.length === 0) return state;
+      return { ...state, selected: position };
+    }
+
+    return state;
+  },
+
+  /**
+   * 純函式:自目前 AI 席位起,重複呼叫 `AIEngine.selectMove` 並套用,直到
+   * 控制權回到真人席位或對局結束為止(任務 5.4)。此迴圈天然同時涵蓋兩種
+   * 情境:(a) 單一 AI 席位自己的連續跳吃鏈(`AIEngine.selectMove` 在
+   * `continuingPiece` 情境下持續回傳跳吃走法,直到其判斷該回自行結束並
+   * 回傳 `"end-turn"`);(b) 連續多個 AI 席位相鄰行動(某 AI 席位結束回合
+   * 後,`currentPlayerIndex` 切換至下一席位,若該席位仍為 AI,迴圈直接
+   * 繼續驅動,不需外部重新呼叫)。
+   *
+   * 依 tasks.md「Implementation Notes」之既有教訓:跳吃鏈不會因為「已無
+   * 更多合法跳吃」而自然耗盡(被跳過的棋子永不移除,幾乎必然可跳回),故
+   * `RulesEngine.endTurnWithoutFurtherJump` 是結束連續跳吃的唯一權威方式。
+   * 本函式因此不依賴/假設 `AIEngine.selectMove` 會回傳空合法走法集合來
+   * 結束跳吃鏈,而是明確處理其 `"end-turn"` 回傳值。
+   *
+   * 規則(Requirement 8.1, 8.2, 8.4):
+   *   1. 若目前席位非 AI,或 `state.status !== "in-progress"` -> no-op,
+   *      回傳原 `state` 物件參照。
+   *   2. 否則重複:呼叫 `AIEngine.selectMove(currentState, 目前席位.index)`。
+   *      - 回傳一筆 Move -> 透過 `_applyMoveAndUpdateStatus` 套用(與
+   *        `handleCellClick` 共用同一邏輯,確保電腦此步走法本身若已導致
+   *        對局結束也會正確設定 `status`)。
+   *      - 回傳字面值 `"end-turn"` -> 呼叫
+   *        `RulesEngine.endTurnWithoutFurtherJump` 結束該席位的連續跳吃並
+   *        切換回合。
+   *      - 回傳 `null`(理論上不應發生的防禦性分支,design.md「AI Edge
+   *        Cases」)-> 視同 `"end-turn"` 處理,避免無限等待/掛起
+   *        (Requirement 8.4:略過該席位、交還回合,不得中斷對局)。
+   *   3. 迴圈結束條件:套用後,若目前席位仍為 AI 且 `status` 仍為
+   *      `"in-progress"`,回到步驟 2 繼續;否則(輪到真人席位,或對局已
+   *      結束)迴圈結束。
+   * 全程不修改傳入的 `state`(不可變更新,`RulesEngine.applyMove`/
+   * `endTurnWithoutFurtherJump` 皆已回傳全新狀態物件,此函式僅在其上疊加
+   * 不可變的物件展開)。
+   * @param {object} state ChineseCheckersGameState
+   * @returns {object} 新的 ChineseCheckersGameState,或未改變時回傳原 `state`
+   */
+  runAiTurns(state) {
+    const isAiTurn = (s) => {
+      const player = s.players[s.currentPlayerIndex];
+      return Boolean(player && player.isAI);
+    };
+
+    if (state.status !== "in-progress" || !isAiTurn(state)) {
+      return state;
+    }
+
+    let currentState = state;
+
+    while (currentState.status === "in-progress" && isAiTurn(currentState)) {
+      const currentPlayer = currentState.players[currentState.currentPlayerIndex];
+      const move = ChineseCheckersAIEngine.selectMove(currentState, currentPlayer.index);
+
+      if (move === "end-turn" || move === null) {
+        currentState = ChineseCheckersRulesEngine.endTurnWithoutFurtherJump(currentState);
+      } else {
+        currentState = ChineseCheckersUIController._applyMoveAndUpdateStatus(currentState, move);
+      }
+    }
+
+    return currentState;
+  },
 
   /**
    * DOM 寫入層(薄層,不含渲染邏輯本身):依 `buildRenderModel` 產生的純
@@ -777,6 +1032,29 @@ const ChineseCheckersUIController = {
       resultEl.className = "chinese-checkers-result-message";
       boardWrapper.appendChild(resultEl);
 
+      const controlsEl = document.createElement("div");
+      controlsEl.className = "cc-controls";
+
+      const endTurnBtn = document.createElement("button");
+      endTurnBtn.type = "button";
+      endTurnBtn.className = "cc-end-turn-button";
+      endTurnBtn.textContent = "結束回合";
+      endTurnBtn.addEventListener("click", () => {
+        ChineseCheckersUIController._onEndTurnClick(container);
+      });
+      controlsEl.appendChild(endTurnBtn);
+
+      const restartBtn = document.createElement("button");
+      restartBtn.type = "button";
+      restartBtn.className = "cc-restart-button";
+      restartBtn.textContent = "重新開局";
+      restartBtn.addEventListener("click", () => {
+        ChineseCheckersUIController._onRestartClick();
+      });
+      controlsEl.appendChild(restartBtn);
+
+      boardWrapper.appendChild(controlsEl);
+
       const boardEl = document.createElement("div");
       boardEl.className = "chinese-checkers-board";
       boardWrapper.appendChild(boardEl);
@@ -786,6 +1064,7 @@ const ChineseCheckersUIController = {
 
     const turnEl = boardWrapper.querySelector(".chinese-checkers-turn-indicator");
     const resultEl = boardWrapper.querySelector(".chinese-checkers-result-message");
+    const endTurnBtn = boardWrapper.querySelector(".cc-end-turn-button");
     const boardEl = boardWrapper.querySelector(".chinese-checkers-board");
 
     if (turnEl) {
@@ -794,8 +1073,18 @@ const ChineseCheckersUIController = {
     if (resultEl) {
       resultEl.textContent = model.resultText;
     }
+    if (endTurnBtn) {
+      // Requirement 5.4, 5.5, 9.2:僅連續跳吃情境下輪到真人玩家時可點擊
+      // 「結束回合」;非連續跳吃中、輪到 AI、或對局已結束時停用,避免玩家
+      // 在不適用的情境下誤觸(design.md Risks:連續跳吃需提供明確的結束
+      // 回合操作)。
+      endTurnBtn.disabled = !model.canEndTurn;
+    }
 
-    if (!boardEl) return;
+    if (!boardEl) {
+      ChineseCheckersUIController._maybeTriggerAiTurn(state, container);
+      return;
+    }
 
     boardEl.innerHTML = "";
 
@@ -812,13 +1101,111 @@ const ChineseCheckersUIController = {
         cellEl.classList.add("selected");
       }
 
+      if (cellModel.isLegalTarget) {
+        // Requirement 6.1, 6.2:合法移動目標外框標示,與 `.selected` 之高亮
+        // 視覺明確區分(見 style.css `.cc-cell.legal-target`)。
+        cellEl.classList.add("legal-target");
+      }
+
       if (cellModel.piece) {
         const pieceEl = document.createElement("div");
         pieceEl.className = "cc-piece cc-piece-" + cellModel.piece.color;
         cellEl.appendChild(pieceEl);
       }
 
+      cellEl.addEventListener("click", () => {
+        ChineseCheckersUIController._onCellClick(cellModel.coord, container);
+      });
+
       boardEl.appendChild(cellEl);
+    }
+
+    ChineseCheckersUIController._maybeTriggerAiTurn(state, container);
+  },
+
+  /**
+   * DOM 事件監聽層(薄層,任務 5.3):取得目前狀態,呼叫純函式
+   * `handleCellClick` 計算應有的新狀態,若狀態確實改變則重新渲染。電腦
+   * 連續回合計算期間(`_aiThinking` 為 `true`)一律忽略點擊,不呼叫
+   * `handleCellClick`(Requirement 8.3)。無法在 Node(node --test)下自動化
+   * 測試,人工檢視程式碼作為驗證方式(詳見任務狀態報告 CONCERNS)。
+   * @param {{x:number,y:number,z:number}} coord
+   * @param {HTMLElement} container
+   */
+  _onCellClick(coord, container) {
+    if (ChineseCheckersUIController._aiThinking) return;
+
+    const state = ChineseCheckersUIController._state;
+    if (!state) return;
+
+    const newState = ChineseCheckersUIController.handleCellClick(state, coord);
+    if (newState !== state) {
+      ChineseCheckersUIController.render(newState, container);
+    }
+  },
+
+  /**
+   * DOM 事件監聽層(薄層,任務 5.3):玩家點擊「結束回合」按鈕時,若目前
+   * 確實處於連續跳吃且輪到真人玩家、對局尚未結束,呼叫
+   * `RulesEngine.endTurnWithoutFurtherJump` 並重新渲染;否則 no-op(按鈕
+   * 平時亦已透過 `disabled` 阻擋,此處為架構上的雙重保障)。無法在 Node
+   * 下自動化測試,人工檢視程式碼作為驗證方式(詳見任務狀態報告
+   * CONCERNS)。
+   * @param {HTMLElement} container
+   */
+  _onEndTurnClick(container) {
+    if (ChineseCheckersUIController._aiThinking) return;
+
+    const state = ChineseCheckersUIController._state;
+    if (!state) return;
+    if (state.status !== "in-progress") return;
+    if (state.continuingPiece === null) return;
+
+    const currentPlayer = state.players[state.currentPlayerIndex];
+    if (!currentPlayer || currentPlayer.isAI) return;
+
+    const newState = ChineseCheckersRulesEngine.endTurnWithoutFurtherJump(state);
+    ChineseCheckersUIController.render(newState, container);
+  },
+
+  /**
+   * DOM 事件監聽層的薄層延伸(任務 5.4):渲染完成後,若目前輪到 AI 席位
+   * (可能為單一 AI 席位的連續跳吃鏈,或連續多個相鄰 AI 席位),鎖定真人
+   * 互動、驅動 `runAiTurns` 完成電腦的整段連續回合,再解除鎖定並以最終
+   * 狀態重新渲染。
+   *
+   * 鎖定/解鎖圍繞 `runAiTurns` 呼叫(而非只圍繞單一 `selectMove`)——因
+   * `runAiTurns` 內部可能連續驅動多個 AI 席位的多步走法,整段期間皆須鎖定
+   * 真人互動(Requirement 8.3)。`runAiTurns` 為純函式,若非 AI 回合則原樣
+   * 回傳同一個 `state` 參照,此時視為 no-op,不觸發額外渲染,避免無限
+   * 遞迴(`render` 結尾亦會呼叫本函式作為安全網,但此時通常已是 no-op,
+   * 見任務指示)。無法在 Node 下自動化測試,人工檢視程式碼作為驗證方式
+   * (詳見任務狀態報告 CONCERNS)。
+   * @param {object} state 剛完成渲染所依據的 ChineseCheckersGameState
+   * @param {HTMLElement} container
+   */
+  _maybeTriggerAiTurn(state, container) {
+    ChineseCheckersUIController._aiThinking = true;
+    const newState = ChineseCheckersUIController.runAiTurns(state);
+    ChineseCheckersUIController._aiThinking = false;
+
+    if (newState !== state) {
+      ChineseCheckersUIController.render(newState, container);
+    }
+  },
+
+  /**
+   * DOM 事件監聽層(薄層,任務 5.5):玩家點擊「重新開局」按鈕時,呼叫
+   * 目前已設置的退出回呼(`setExitHandler` 所設置,來自
+   * `ChineseCheckersApp.start` 傳入的 `options.onExit`),交還控制權給
+   * 既有棋類選擇外殼(Requirement 2.4, 7.3)。尚未設置退出回呼時(例如任務
+   * 6.1 尚未接線,或直接呼叫 `render` 而未經 `ChineseCheckersApp.start`)
+   * 安全地 no-op,不丟出例外。無法在 Node 下自動化測試,人工檢視程式碼作為
+   * 驗證方式(詳見任務狀態報告 CONCERNS)。
+   */
+  _onRestartClick() {
+    if (typeof ChineseCheckersUIController._onExit === "function") {
+      ChineseCheckersUIController._onExit();
     }
   },
 
