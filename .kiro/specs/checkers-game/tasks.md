@@ -91,7 +91,7 @@
   - _Depends: 2.4, 5.1_
 
 - [ ] 6. Validation:測試
-- [ ]* 6.1 RulesEngine 單元測試
+- [x]* 6.1 RulesEngine 單元測試
   - 覆蓋一般移動合法性、強制吃子排除一般移動、連續跳吃鎖定同一棋子、國王升變(含連續吃子中途升變邊界情境)、勝負判定(無棋子/無合法走法)
   - 觀察結果:測試套件執行後,對應 Requirement 2-5 的驗證案例全數通過
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.3, 4.4, 5.1, 5.2_
@@ -111,3 +111,5 @@
 - 任務 3.2 第一輪審查發現真實 bug:`handleSquareClick` 套用移動後未更新 `selected`,導致選取狀態停留在已離開的原格,且破壞連續跳吃的自然點擊流程(需重選才能繼續)。修正方式:套用移動後,若新狀態有 `forcedContinuation` 則將 `selected` 設為該位置,否則設為 `null`。後續若有類似「套用完 RulesEngine 回傳值後,UI 端衍生欄位未同步更新」的模式,應優先檢查。
 - 任務 4.2 確立慣例:本機玩家固定為 `red`(先手),電腦 AI 固定為 `black`,對應常數為 `UIController._HUMAN_PLAYER`/`UIController._AI_PLAYER`。任務 5.1(模式選擇 UI)應沿用此慣例,不應另行定義。
 - 任務 5.2 發現並修正真實 bug:`maybeRunAiTurn` 先前只在「AI 無合法走法」時設定 `status`,未檢查「AI 自己的走法直接獲勝」(例如吃掉玩家最後一顆棋子)的情境。已抽出共用函式 `_applyMoveAndUpdateStatus`,供 `handleSquareClick` 與 `maybeRunAiTurn` 共用,套用移動後一併呼叫 `RulesEngine.isGameOver`/`getWinner` 設定 `status`。
+- 任務 6.1 已由任務 2.1-2.4 過程中建立的 `tests/rulesEngine*.test.js`(41 項測試)完整覆蓋,不再重複派工。
+- 任務 6.2(端對端情境驗證)所需的邏輯層行為已由 `tests/uiController*.test.js` 涵蓋(pure function 層級),但實際瀏覽器視覺渲染與互動流程因環境無 headless browser 工具而未自動化驗證,建議使用者於瀏覽器中手動開啟 `index.html` 做最終確認。
