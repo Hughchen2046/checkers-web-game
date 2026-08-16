@@ -60,7 +60,7 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 8.2_
 
 - [ ] 4. AIEngine:電腦 AI 對手
-- [ ] 4.1 Minimax 搜尋與評估函數
+- [x] 4.1 Minimax 搜尋與評估函數
   - 實作 `selectMove(state, player)`:以 `RulesEngine.getLegalMoves` 產生的走法為分支,執行深度 3~4 層的 Minimax 搜尋(可搭配 Alpha-Beta 剪枝)
   - 實作評估函數:依棋子數量、國王加權、位置價值計分
   - 若目前無合法走法回傳 `null`

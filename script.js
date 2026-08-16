@@ -424,10 +424,220 @@ const RulesEngine = {
 
 /**
  * AIEngine
- * 在電腦回合時,透過 Minimax 搜尋選擇一個合法走法。
- * (selectMove 將於後續任務實作)
+ * 在電腦回合時,透過 Minimax 搜尋(深度 3~4 層,搭配 Alpha-Beta 剪枝)選擇一個
+ * 合法走法(任務 4.1)。
+ *
+ * 型別對應(design.md「AIEngine」元件之 AIEngineService):
+ *   interface AIEngineService {
+ *     selectMove(state: GameState, player: Player): Move | null;
+ *   }
+ *
+ * 涵蓋範圍:僅使用 `RulesEngine.getLegalMoves` / `RulesEngine.applyMove` /
+ * `RulesEngine.isGameOver` / `RulesEngine.getWinner` 四個公開函式產生與評估
+ * 搜尋樹,不引用 RulesEngine 內部(`_` 前綴)實作或改動 RulesEngine。搜尋樹每一
+ * 層皆依「套用走法後所得新狀態」之 `currentPlayer` 決定下一層行動方,天然涵蓋
+ * 連續吃子(`forcedContinuation`)情境下同一玩家連續行動多層的情形,不假設
+ * 每層必然輪流(Requirement 7.2)。
  */
-const AIEngine = {};
+const AIEngine = {
+  /**
+   * Minimax 搜尋深度(層數)。依 research.md「Minimax 搜尋深度與效能」與
+   * 「AI 使用同步 Minimax,不做非同步分片」之決策,深度 3~4 層在跳棋(分支因子
+   * 通常個位數,強制吃子時更少)下同步計算可於數百毫秒內完成,不需要 Web
+   * Worker。此處選用 4:於本任務實測(見 tests/aiEngine.test.js「在可接受時間內
+   * 回傳」)標準初始棋局下 selectMove 仍遠低於可接受門檻,深度 4 較深度 3
+   * 更具挑戰性,故採用效能允許範圍內較深的選擇。
+   */
+  _DEPTH: 4,
+
+  /** 一般棋子之評估權重。 */
+  _REGULAR_WEIGHT: 1,
+
+  /** 國王棋子之評估權重(高於一般棋子,反映其雙向移動與吃子能力價值)。 */
+  _KING_WEIGHT: 1.75,
+
+  /**
+   * 一般棋子「每前進一列」的位置價值加成係數(鼓勵朝升變底線推進)。刻意設定
+   * 為遠小於棋子權重的小額加分項,避免位置價值蓋過棋子數量/國王等更關鍵的
+   * 評估因子。
+   */
+  _ADVANCEMENT_WEIGHT: 0.05,
+
+  /**
+   * 各玩家的「對方底線」列(升變列)。與 GameState/RulesEngine 建立的慣例一致:
+   * red 前進方向為 row 遞減(終點 row 0),black 前進方向為 row 遞增(終點 row 7)。
+   * AIEngine 於此獨立宣告常數(而非讀取 RulesEngine 內部 `_PROMOTION_ROW`),
+   * 以維持任務邊界(僅呼叫 RulesEngine 公開函式)。
+   */
+  _PROMOTION_ROW: {
+    red: 0,
+    black: 7,
+  },
+
+  /** 對局已分出勝負時,壓倒性大於任何啟發式評分的分數量級。 */
+  _WIN_SCORE: 1000000,
+
+  /**
+   * 為指定玩家在目前 GameState 下選擇一個走法(Requirement 7.1, 7.2)。
+   *
+   * 以 `RulesEngine.getLegalMoves` 產生的走法作為搜尋樹分支,對每個候選走法
+   * 執行深度 `_DEPTH - 1`(候選走法本身即為第 1 層)的 Minimax 搜尋(搭配
+   * Alpha-Beta 剪枝),選出對 `player` 而言評分最高者。若目前無合法走法,
+   * 回傳 `null`,不進行任何搜尋。
+   *
+   * 不修改傳入的 `state`:僅讀取,`RulesEngine.applyMove` 回傳全新的狀態物件
+   * 供搜尋內部使用。
+   * @param {object} state GameState
+   * @param {"red"|"black"} player
+   * @returns {{from:{row:number,col:number}, to:{row:number,col:number}, captures:{row:number,col:number}[]}|null}
+   */
+  selectMove(state, player) {
+    const legalMoves = RulesEngine.getLegalMoves(state, player);
+    if (legalMoves.length === 0) return null;
+
+    let bestMove = legalMoves[0];
+    let bestScore = -Infinity;
+    let alpha = -Infinity;
+    const beta = Infinity;
+
+    for (const move of legalMoves) {
+      const resultingState = RulesEngine.applyMove(state, move);
+      const score = AIEngine._minimax(
+        resultingState,
+        player,
+        AIEngine._DEPTH - 1,
+        alpha,
+        beta
+      );
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMove = move;
+      }
+      if (bestScore > alpha) {
+        alpha = bestScore;
+      }
+    }
+
+    return bestMove;
+  },
+
+  /**
+   * Minimax 搜尋核心(搭配 Alpha-Beta 剪枝),對 `state` 之後續發展遞迴評分。
+   * 評分永遠站在 `perspectivePlayer`(即呼叫 `selectMove` 時的原始玩家)角度:
+   * 正值對其有利,負值對其不利。
+   *
+   * 行動方判斷:每一層皆讀取「本層 `state.currentPlayer`」決定由誰產生合法
+   * 走法,而非在遞迴呼叫間維護獨立的、假設逐層輪流的區域變數——因連續吃子
+   * (`forcedContinuation`)會使同一玩家連續行動多層,`RulesEngine.applyMove`
+   * 回傳的新狀態已正確反映這點,搜尋只需信任該狀態。
+   * @param {object} state 套用走法後的 GameState(內部中間狀態)
+   * @param {"red"|"black"} perspectivePlayer selectMove 的原始呼叫玩家
+   * @param {number} depth 剩餘搜尋深度(層數)
+   * @param {number} alpha Alpha-Beta 剪枝下界
+   * @param {number} beta Alpha-Beta 剪枝上界
+   * @returns {number}
+   */
+  _minimax(state, perspectivePlayer, depth, alpha, beta) {
+    if (RulesEngine.isGameOver(state)) {
+      return AIEngine._terminalScore(state, perspectivePlayer);
+    }
+
+    if (depth <= 0) {
+      return AIEngine._evaluate(state, perspectivePlayer);
+    }
+
+    const currentPlayer = state.currentPlayer;
+    const legalMoves = RulesEngine.getLegalMoves(state, currentPlayer);
+
+    // isGameOver 已涵蓋「輪到該方時無合法走法」情境,理論上不會進入此分支;
+    // 保留作為防禦性防護,避免因未預期的狀態組合造成搜尋崩潰。
+    if (legalMoves.length === 0) {
+      return AIEngine._terminalScore(state, perspectivePlayer);
+    }
+
+    const isMaximizing = currentPlayer === perspectivePlayer;
+    let value = isMaximizing ? -Infinity : Infinity;
+
+    for (const move of legalMoves) {
+      const resultingState = RulesEngine.applyMove(state, move);
+      const score = AIEngine._minimax(
+        resultingState,
+        perspectivePlayer,
+        depth - 1,
+        alpha,
+        beta
+      );
+
+      if (isMaximizing) {
+        if (score > value) value = score;
+        if (value > alpha) alpha = value;
+      } else {
+        if (score < value) value = score;
+        if (value < beta) beta = value;
+      }
+
+      if (beta <= alpha) break;
+    }
+
+    return value;
+  },
+
+  /**
+   * 對局已結束狀態之終局分數,站在 `perspectivePlayer` 角度:獲勝為極大正值,
+   * 落敗為極大負值,壓倒性大於任何啟發式評分(design.md AIEngine Responsibilities
+   * & Constraints「評估函數…」與本任務「觀察結果」之勝負優先要求)。
+   * @param {object} state GameState(`RulesEngine.isGameOver(state)` 為 true)
+   * @param {"red"|"black"} perspectivePlayer
+   * @returns {number}
+   */
+  _terminalScore(state, perspectivePlayer) {
+    const winner = RulesEngine.getWinner(state);
+    if (winner === perspectivePlayer) return AIEngine._WIN_SCORE;
+    if (winner === null) return 0;
+    return -AIEngine._WIN_SCORE;
+  },
+
+  /**
+   * 對非終局狀態計分,站在 `perspectivePlayer` 角度(正值對其有利)。
+   * 依棋子數量、國王加權、位置價值(一般棋子越接近升變底線分數越高)加總:
+   * `perspectivePlayer` 的棋子貢獻正分,對方棋子貢獻等額負分。
+   * @param {object} state GameState
+   * @param {"red"|"black"} perspectivePlayer
+   * @returns {number}
+   */
+  _evaluate(state, perspectivePlayer) {
+    let score = 0;
+
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const piece = state.board[row][col];
+        if (!piece) continue;
+
+        const pieceValue = AIEngine._pieceScore(piece, row);
+        score += piece.player === perspectivePlayer ? pieceValue : -pieceValue;
+      }
+    }
+
+    return score;
+  },
+
+  /**
+   * 計算單一棋子的評估分數(國王加權 + 一般棋子位置價值)。
+   * @param {{player:"red"|"black", isKing:boolean}} piece
+   * @param {number} row 棋子目前所在列
+   * @returns {number}
+   */
+  _pieceScore(piece, row) {
+    if (piece.isKing) return AIEngine._KING_WEIGHT;
+
+    const promotionRow = AIEngine._PROMOTION_ROW[piece.player];
+    const distanceToPromotion = Math.abs(promotionRow - row);
+    const advancement = 7 - distanceToPromotion; // 0(起始列)~7(已達底線,實務上升變後即為國王)
+
+    return AIEngine._REGULAR_WEIGHT + advancement * AIEngine._ADVANCEMENT_WEIGHT;
+  },
+};
 
 /**
  * UIController
