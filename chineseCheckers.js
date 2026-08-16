@@ -7,8 +7,9 @@
    執行時 `module` 為 undefined,檔案末端的匯出區塊為 no-op;在 Node.js
    (node --test / require)環境中則可讓測試檔案以
    require("./chineseCheckers.js") 取得各命名空間物件。
-   任務 1.1:目前僅建立五個命名空間物件的骨架與匯出區塊,尚未掛載
-   `window.ChineseCheckersApp`(該掛載為任務 6.1 之職責)。
+   任務 6.1:`ChineseCheckersApp.start(container, { onExit })` 已實作並掛載為
+   `window.ChineseCheckersApp`(guarded by `typeof window !== "undefined"`,
+   Node.js 下安全略過)。
    ========================================================================== */
 
 /**
@@ -1326,13 +1327,36 @@ const ChineseCheckersUIController = {
  * ChineseCheckersApp
  * 中國跳棋的對外整合入口,封裝其餘四個命名空間,提供
  * `window.ChineseCheckersApp.start(container, { onExit })` 供 `app.js`
- * `AppShell` 呼叫(design.md「ChineseCheckersApp」元件)。任務 1.1 範圍:
- * 僅建立空殼命名空間,尚未實作 `start` 亦未掛載至 `window`——依任務邊界,
- * `window.ChineseCheckersApp` 之全域掛載為任務 6.1 之職責,此處刻意不
- * 提前掛載,避免 `AppShell` 之存在性檢查在功能尚未完成時誤判「中國跳棋
- * 已可用」。
+ * `AppShell` 呼叫(design.md「ChineseCheckersApp」元件,Requirement 2.4;
+ * 任務 6.1)。`start` 內部沿用既有 `ChineseCheckersUIController` 的
+ * `setExitHandler`/`renderSeatSelection`,不修改 `container` 以外的
+ * DOM(比照 `checkers.js` `CheckersApp.start` 之既有模式)。
  */
-const ChineseCheckersApp = {};
+const ChineseCheckersApp = {
+  /**
+   * 啟動中國跳棋(Requirement 2.4;任務 6.1)。保存 `options.onExit` 供
+   * 玩家點擊「重新開局」時交還控制權給 `AppShell`,並於指定容器內顯示
+   * 人數/席位選擇畫面作為起點。
+   * @param {HTMLElement} container 中國跳棋子樹的容器元素(`#chinese-checkers-app`)
+   * @param {{onExit: () => void}} options
+   */
+  start(container, options) {
+    ChineseCheckersUIController.setExitHandler(options && options.onExit);
+    ChineseCheckersUIController.renderSeatSelection(container);
+  },
+};
+
+/**
+ * 全域掛載(任務 6.1 之職責):確保 `checkers-game` 既有的 `AppShell` 於
+ * 存在性檢查(`typeof window.ChineseCheckersApp === "object" &&
+ * typeof window.ChineseCheckersApp.start === "function"`)時可正確偵測到
+ * 中國跳棋已可用。以 `typeof window !== "undefined"` 防護,確保本檔案在
+ * Node.js(`node --test` / `require`)環境下可安全載入,不拋出例外
+ * (比照 `checkers.js` 之 `window.CheckersApp = CheckersApp` 既有模式)。
+ */
+if (typeof window !== "undefined") {
+  window.ChineseCheckersApp = ChineseCheckersApp;
+}
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {

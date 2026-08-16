@@ -95,8 +95,8 @@
   - _Requirements: 7.1, 7.2, 7.3_
   - _Depends: 5.4_
 
-- [ ] 6. ChineseCheckersApp:整合入口
-- [ ] 6.1 實作 window.ChineseCheckersApp.start/onExit 契約
+- [x] 6. ChineseCheckersApp:整合入口
+- [x] 6.1 實作 window.ChineseCheckersApp.start/onExit 契約
   - 實作 `ChineseCheckersApp.start(container, { onExit })`:於指定容器內顯示人數/席位選擇 UI 作為起點,保存 `onExit` 供重新開局使用
   - 將 `ChineseCheckersApp` 掛載為 `window.ChineseCheckersApp`,確保 `checkers-game` 既有的 `AppShell` 於存在性檢查(`typeof window.ChineseCheckersApp === "object" && typeof window.ChineseCheckersApp.start === "function"`)時可正確偵測到
   - 觀察結果:於瀏覽器開啟頁面,棋類選擇畫面點擊「中國跳棋」後不再顯示「尚未推出」訊息,而是正確進入人數/席位選擇畫面;`start` 不修改 `container` 以外的 DOM
