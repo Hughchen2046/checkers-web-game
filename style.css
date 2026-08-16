@@ -55,10 +55,50 @@ h1 {
 
 /* --------------------------------------------------------------------------
    通用隱藏工具類別(任務 5.1):模式選擇前隱藏 #status-panel、#board-container;
-   選定模式後改隱藏 #mode-select(見 script.js UIController._onModeButtonClick)。
+   選定模式後改隱藏 #mode-select(見 checkers.js UIController._onModeButtonClick)。
+   任務 7.2 起,亦由 app.js AppShell 沿用同一慣例控制 #game-select 與
+   #checkers-app(西洋跳棋子樹容器)、#chinese-checkers-app、
+   #chinese-checkers-unavailable 的顯示/隱藏,不另行定義第二套慣例。
    -------------------------------------------------------------------------- */
 .hidden {
   display: none;
+}
+
+/* --------------------------------------------------------------------------
+   棋類選擇區(任務 7.2):沿用 .mode-select 既有的按鈕排版慣例。
+   -------------------------------------------------------------------------- */
+.game-select {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-select button {
+  padding: 8px 16px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   中國跳棋尚未推出訊息(任務 7.4):沿用 .result-message 的強調色與
+   .restart-button 的按鈕樣式慣例。
+   -------------------------------------------------------------------------- */
+.unavailable-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.unavailable-message p {
+  color: #f1c40f;
+  font-weight: bold;
+}
+
+.unavailable-message button {
+  padding: 6px 14px;
+  cursor: pointer;
 }
 
 /* --------------------------------------------------------------------------

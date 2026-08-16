@@ -6,7 +6,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { GameState } = require("../script.js");
+const { GameState } = require("../checkers.js");
 
 test("createInitialState 回傳的物件具備 design.md GameState 型別所定義的欄位", () => {
   const state = GameState.createInitialState("local-two-player");

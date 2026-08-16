@@ -1,10 +1,13 @@
 /* ==========================================================================
-   西洋跳棋 Checkers - script.js
-   命名空間骨架: GameState / RulesEngine / AIEngine / UIController
+   西洋跳棋 Checkers - checkers.js(任務 7.1 由 script.js 更名而來,邏輯不變)
+   命名空間骨架: GameState / RulesEngine / AIEngine / UIController / CheckersApp
    說明:本檔案以一般 <script>(非 type="module")載入,不使用 ES import/export。
    在瀏覽器 <script> 標籤中執行時 `module` 為 undefined,檔案末端的匯出區塊為
    no-op;在 Node.js(node --test / require)環境中則可讓測試檔案以
-   require("./script.js") 取得四個命名空間物件。
+   require("./checkers.js") 取得各命名空間物件。
+   任務 7.3 起,本檔案不再自行監聽 DOMContentLoaded——初始渲染改由
+   `CheckersApp.start(container, { onExit })` 顯式呼叫觸發,由 app.js 的
+   AppShell 於玩家選擇「西洋跳棋」時呼叫。
    ========================================================================== */
 
 /**
@@ -1124,6 +1127,14 @@ const UIController = {
    * 於 #mode-select 再次點擊「本機雙人」或「對電腦 AI」按鈕、由既有的
    * `_onModeButtonClick`(呼叫 `startNewGame` -> `GameState.createInitialState`)
    * 處理,與頁面初始載入的流程完全一致,不重複實作開局邏輯。
+   *
+   * 任務 7.3 擴充(Requirement 6.4, 8.3, 9.2):除了既有的顯示切換之外,額外
+   * 呼叫 `CheckersApp._onExit`(即 `CheckersApp.start` 呼叫時傳入的 `onExit`
+   * 回呼)——交還控制權給 `AppShell`,讓畫面實際回到棋類選擇畫面
+   * (`AppShell.showGameSelect` 會隱藏整個西洋跳棋子樹容器,涵蓋此處重新
+   * 顯示的 `#mode-select`),而非僅停留在西洋跳棋自身的模式選擇畫面。若
+   * `CheckersApp.start` 從未被呼叫過(`_onExit` 仍為初始值 `null`,理論上
+   * 不會發生於正常流程),則不呼叫,避免拋出例外。
    * 無法在 Node(node --test)下自動化測試,人工檢視程式碼作為驗證方式
    * (詳見狀態報告 CONCERNS)。
    */
@@ -1139,15 +1150,17 @@ const UIController = {
     if (resultEl) resultEl.textContent = "";
 
     UIController._state = null;
+
+    if (typeof CheckersApp._onExit === "function") {
+      CheckersApp._onExit();
+    }
   },
 
   /**
-   * 進入點:於 `DOMContentLoaded` 後綁定模式選擇按鈕的點擊事件
-   * (Requirement 6.1)。與任務 3.1 的暫時性行為不同,不再於頁面載入時
-   * 直接以硬編碼模式建立並渲染對局——改為先顯示 #mode-select 模式選擇
-   * 畫面(#status-panel、#board-container 於選定模式前維持隱藏,詳見
-   * index.html/style.css 的 `.hidden` 初始標記),等玩家點擊「本機雙人」
-   * 或「對電腦 AI」按鈕後,才由 `_onModeButtonClick` 建立對局並顯示棋盤。
+   * 進入點:綁定模式選擇按鈕的點擊事件(Requirement 6.1)。任務 7.3 起,
+   * 不再自行監聽 `DOMContentLoaded`——改由 `CheckersApp.start` 顯式呼叫
+   * 本函式觸發(見下方 `CheckersApp` 定義),等玩家點擊「本機雙人」或
+   * 「對電腦 AI」按鈕後,才由 `_onModeButtonClick` 建立對局並顯示棋盤。
    */
   init() {
     const modeLocalEl = document.getElementById(UIController._DOM_IDS.modeLocalButton);
@@ -1170,10 +1183,46 @@ const UIController = {
   },
 };
 
-if (typeof document !== "undefined") {
-  document.addEventListener("DOMContentLoaded", UIController.init);
+/**
+ * CheckersApp
+ * 西洋跳棋的對外整合入口(任務 7.3),封裝既有 `GameState`/`RulesEngine`/
+ * `AIEngine`/`UIController` 四個命名空間,提供給 `app.js` `AppShell` 的
+ * `start`/`onExit` 生命週期入口(design.md「CheckersApp」元件)。
+ *
+ * `checkers.js` 不再自行監聽 `DOMContentLoaded`(此行為改由 `AppShell` 於
+ * 玩家選擇「西洋跳棋」時,透過呼叫 `CheckersApp.start` 觸發)。`start`
+ * 內部沿用既有 `UIController.init()` 的初始渲染(綁定按鈕事件)邏輯,不
+ * 修改 `container` 以外的 DOM——`#mode-select`/`#status-panel`/
+ * `#board-container` 的顯示/隱藏切換之責任邊界維持不變(分別由
+ * `UIController._onModeButtonClick`/`_onRestartButtonClick` 與
+ * `AppShell`(容器層級的顯示/隱藏)各自負責)。
+ */
+const CheckersApp = {
+  /**
+   * 目前啟動中的 `start` 呼叫所提供的 `onExit` 回呼;供
+   * `UIController._onRestartButtonClick` 於玩家點擊「重新開局」時呼叫,
+   * 交還控制權給 `AppShell`。初始值為 `null`(尚未呼叫過 `start`)。
+   */
+  _onExit: null,
+
+  /**
+   * 啟動西洋跳棋(Requirement 1.1, 6.1, 6.4, 8.3, 9.2)。
+   * @param {HTMLElement} container 西洋跳棋子樹的容器元素(供未來擴充使用;
+   *   目前 `UIController` 仍以 `document.getElementById` 搭配固定 id 存取元素,
+   *   `container` 本身不被讀取或修改,僅記錄呼叫慣例與 design.md 簽章一致)
+   * @param {{onExit: () => void}} options
+   */
+  start(container, options) {
+    CheckersApp._onExit =
+      options && typeof options.onExit === "function" ? options.onExit : null;
+    UIController.init();
+  },
+};
+
+if (typeof window !== "undefined") {
+  window.CheckersApp = CheckersApp;
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { GameState, RulesEngine, AIEngine, UIController };
+  module.exports = { GameState, RulesEngine, AIEngine, UIController, CheckersApp };
 }

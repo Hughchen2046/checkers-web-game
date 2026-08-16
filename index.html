@@ -8,25 +8,41 @@
 </head>
 <body>
   <div class="game-container">
-    <h1>西洋跳棋 Checkers</h1>
+    <h1>跳棋 Checkers</h1>
 
-    <section id="mode-select" class="mode-select">
-      <h2>選擇對戰模式</h2>
-      <button id="mode-local" type="button" data-mode="local-two-player">本機雙人對戰</button>
-      <button id="mode-ai" type="button" data-mode="vs-ai">對電腦 AI 對戰</button>
+    <section id="game-select" class="game-select">
+      <h2>選擇棋類</h2>
+      <button id="game-select-checkers" type="button">西洋跳棋</button>
+      <button id="game-select-chinese" type="button">中國跳棋</button>
     </section>
 
-    <section id="status-panel" class="status-panel hidden">
-      <p id="turn-indicator" class="turn-indicator"></p>
-      <p id="result-message" class="result-message"></p>
-      <button id="restart-button" type="button" class="restart-button">重新開局</button>
-    </section>
+    <div id="checkers-app" class="hidden">
+      <section id="mode-select" class="mode-select">
+        <h2>選擇對戰模式</h2>
+        <button id="mode-local" type="button" data-mode="local-two-player">本機雙人對戰</button>
+        <button id="mode-ai" type="button" data-mode="vs-ai">對電腦 AI 對戰</button>
+      </section>
 
-    <section id="board-container" class="board-container hidden">
-      <div id="board" class="board"></div>
+      <section id="status-panel" class="status-panel hidden">
+        <p id="turn-indicator" class="turn-indicator"></p>
+        <p id="result-message" class="result-message"></p>
+        <button id="restart-button" type="button" class="restart-button">重新開局</button>
+      </section>
+
+      <section id="board-container" class="board-container hidden">
+        <div id="board" class="board"></div>
+      </section>
+    </div>
+
+    <div id="chinese-checkers-app" class="hidden"></div>
+
+    <section id="chinese-checkers-unavailable" class="unavailable-message hidden">
+      <p>中國跳棋尚未推出</p>
+      <button id="chinese-checkers-back" type="button">返回棋類選擇</button>
     </section>
   </div>
 
-  <script src="script.js"></script>
+  <script src="checkers.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

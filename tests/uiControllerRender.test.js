@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { GameState, UIController } = require("../script.js");
+const { GameState, UIController } = require("../checkers.js");
 
 /**
  * 這些測試僅涵蓋 UIController 中「純資料」渲染邏輯

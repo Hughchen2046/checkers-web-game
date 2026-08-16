@@ -106,6 +106,71 @@
   - _Boundary: UIController, AIEngine_
   - _Depends: 5.2_
 
+- [x] 7. 棋類選擇外殼與檔案拆分
+- [x] 7.1 檔案搬移:script.js 更名為 checkers.js
+  - 將 `script.js` 內容原樣搬移至新檔案 `checkers.js`,不變更任何函式邏輯或命名空間結構
+  - 更新 `index.html` 的 `<script>` 標籤,改載入 `checkers.js`
+  - 更新 `tests/*.test.js` 內所有 `require('../script.js')` 為 `require('../checkers.js')`
+  - 移除已不再被參照的舊 `script.js`
+  - 觀察結果:`node --test` 執行後,既有 83 項測試全數維持通過,證明本次搬移未變更任何行為
+  - _Requirements: 9.2_
+
+- [x] 7.2 新增棋類選擇外殼(index.html + app.js AppShell)
+  - 在 `index.html` 新增 `#game-select` 區塊(「西洋跳棋」「中國跳棋」兩個按鈕),置於既有西洋跳棋子樹(`#mode-select`/`#status-panel`/`#board-container`)之前;新增 `<script src="app.js">`,接在 `checkers.js` 之後載入
+  - 新增 `app.js`,建立 `AppShell` 命名空間:`AppShell.init()` 監聽 `DOMContentLoaded`、顯示 `#game-select`、確保西洋跳棋子樹初始為隱藏狀態
+  - 觀察結果:雙擊開啟 `index.html`,畫面僅顯示棋類選擇(西洋跳棋/中國跳棋),既有的對戰模式選擇與棋盤皆未顯示
+  - _Requirements: 9.1, 9.4_
+  - _Depends: 7.1_
+
+- [x] 7.3 CheckersApp.start/onExit 整合
+  - `checkers.js` 新增 `CheckersApp.start(container, { onExit })` 對外入口,取代原本自行綁定的 `DOMContentLoaded`(既有 `UIController.init` 初始渲染邏輯改為由 `start` 呼叫)
+  - `AppShell`:選擇「西洋跳棋」時隱藏 `#game-select`,呼叫 `CheckersApp.start(container, { onExit: AppShell.showGameSelect })`
+  - `AppShell.showGameSelect()`:隱藏西洋跳棋子樹、清空對應容器、重新顯示 `#game-select`
+  - `UIController` 既有的重新開局處理(任務 5.2)改為額外呼叫 `start` 傳入的 `onExit` 回呼,交還控制權給 `AppShell`
+  - 觀察結果:選擇「西洋跳棋」後可正常進行對局(既有行為不變);對局中點擊重新開局後畫面返回棋類選擇畫面,而非僅停在對戰模式選擇
+  - _Requirements: 1.1, 6.1, 6.4, 8.3, 9.2_
+  - _Depends: 7.1, 7.2_
+
+- [x] 7.4 中國跳棋整合點優雅降級
+  - `AppShell`:選擇「中國跳棋」時,以 `typeof window.ChineseCheckersApp === "object" && typeof window.ChineseCheckersApp.start === "function"` 檢查其是否存在
+  - 不存在時:顯示「中國跳棋尚未推出」訊息,並提供返回棋類選擇的操作,不得拋出未捕捉例外
+  - 存在時:呼叫 `window.ChineseCheckersApp.start(container, { onExit: AppShell.showGameSelect })`
+  - 觀察結果:目前專案尚未實作 `chinese-checkers-game`,點擊「中國跳棋」後顯示尚未推出訊息且可返回棋類選擇,瀏覽器主控台無例外
+  - _Requirements: 9.3_
+  - _Depends: 7.2_
+
+- [ ] 8. 合法移動目標提示
+- [ ] 8.1 UIController 合法移動目標提示渲染
+  - `buildRenderModel(state)` 新增計算:若 `state.selected` 非 `null`,取得 `RulesEngine.getLegalMoves(state, state.currentPlayer)` 中 `from` 等於 `state.selected` 的走法之 `to` 座標集合,作為合法移動目標回傳;`state.selected` 為 `null` 時回傳空集合
+  - `render(state)` 依上述資料,為對應格子加上新的 CSS class(如 `legal-target`);`style.css` 新增其樣式,與 `.selected`(已選取棋子)明確視覺區分
+  - 觀察結果:選取己方棋子後,所有合法移動目標格出現外框標示且與選取棋子本身的高亮視覺不同;完成移動或取消選取後外框標示消失
+  - _Requirements: 10.1, 10.2, 10.3, 10.4_
+  - _Boundary: UIController_
+  - _Depends: 7.1_
+
+- [ ] 9. Validation:棋類選擇外殼與提示功能驗證
+- [ ]* 9.1 AppShell 單元測試與既有測試回歸確認
+  - 撰寫測試驗證:選擇西洋跳棋時正確呼叫 `CheckersApp.start` 並隱藏 `#game-select`;選擇中國跳棋且 `window.ChineseCheckersApp` 不存在時顯示尚未推出訊息且不拋例外;`showGameSelect` 正確還原棋類選擇畫面
+  - 確認既有 83 項測試於 `require` 路徑改為 `../checkers.js` 後全數通過,無回歸
+  - 觀察結果:`node --test` 執行後,新增與既有測試合計全數通過
+  - _Requirements: 9.2, 9.3, 9.4_
+  - _Boundary: AppShell_
+  - _Depends: 7.1, 7.2, 7.3, 7.4_
+
+- [ ]* 9.2 合法移動提示測試
+  - 撰寫測試驗證 `buildRenderModel` 在選取/未選取棋子時,合法移動目標集合與 `RulesEngine.getLegalMoves` 過濾結果一致
+  - 觀察結果:對應測試全數通過
+  - _Requirements: 10.1, 10.4_
+  - _Boundary: UIController_
+  - _Depends: 8.1_
+
+- [ ]* 9.3 人工瀏覽器驗證新流程
+  - 開啟 `index.html`,確認先顯示棋類選擇畫面;選擇西洋跳棋後行為與先前一致;選取棋子後合法目標外框正確顯示;重新開局後返回棋類選擇畫面;點擊中國跳棋顯示尚未推出訊息
+  - 觀察結果:五項情境人工確認皆符合預期,且瀏覽器主控台無錯誤(參考任務 6.2 教訓:純程式碼閱讀無法發現 CSS 排版類問題,務必實際開啟瀏覽器確認)
+  - _Requirements: 1.1, 6.1, 6.4, 8.3, 9.1, 9.2, 9.3, 9.4, 10.1, 10.2, 10.3, 10.4_
+  - _Boundary: AppShell, UIController_
+  - _Depends: 9.1, 9.2_
+
 ## Implementation Notes
 - 測試套件使用 Node 內建 `node:test`,無 `package.json`。於本專案 Node v24.8.0 / Windows 環境下,`node --test tests/`(帶目錄路徑)會拋出 `MODULE_NOT_FOUND`;請一律使用不帶路徑的 `node --test`(預設探索 `tests/` 底下 `*.test.js`)作為標準驗證指令。
 - 任務 3.2 第一輪審查發現真實 bug:`handleSquareClick` 套用移動後未更新 `selected`,導致選取狀態停留在已離開的原格,且破壞連續跳吃的自然點擊流程(需重選才能繼續)。修正方式:套用移動後,若新狀態有 `forcedContinuation` 則將 `selected` 設為該位置,否則設為 `null`。後續若有類似「套用完 RulesEngine 回傳值後,UI 端衍生欄位未同步更新」的模式,應優先檢查。

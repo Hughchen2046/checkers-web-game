@@ -9,7 +9,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { GameState, RulesEngine } = require("../script.js");
+const { GameState, RulesEngine } = require("../checkers.js");
 
 /**
  * 建立一個 8x8 全空棋盤的輔助函式,方便建構自訂測試棋局。
